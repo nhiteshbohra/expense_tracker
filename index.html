@@ -289,10 +289,10 @@
 <script>
 const API = 'http://localhost:3000/api';
 
-const EXPENSE_CATS=['Food','College','Personal','Transportation','Rent','Bills','Internship','Miscellaneous'];
-const INCOME_CATS=['Work','Return','Gift','Other'];
-const CAT_COLORS={Intership:'#8b5cf6',Internship:'#8b5cf6',Food:'#f59e0b',College:'#6366f1',Personal:'#ec4899',Transportation:'#14b8a6',Rent:'#f43f5e',Bills:'#3b82f6',Miscellaneous:'#64748b',Work:'#10b981',Return:'#22d3ee',Gift:'#f97316',Other:'#94a3b8'};
-const ROWS_PER_PAGE=20;
+const EXPENSE_CATS = ['Food','College','Personal','Transportation','Rent','Bills','Internship','Miscellaneous'];
+const INCOME_CATS  = ['Work','Return','Gift','Other'];
+const CAT_COLORS   = {Food:'#f59e0b',College:'#6366f1',Personal:'#ec4899',Transportation:'#14b8a6',Rent:'#f43f5e',Bills:'#3b82f6',Internship:'#8b5cf6',Miscellaneous:'#64748b',Work:'#10b981',Return:'#22d3ee',Gift:'#f97316',Other:'#94a3b8'};
+const ROWS_PER_PAGE = 20;
 let allData=[],filtered=[],currentPage=1,sortCol='id',sortDir=-1;
 let modalStep=1,mType='',mCategory='',mWallet='',mAmount='',mMemo='';
 
@@ -318,13 +318,15 @@ async function loadData() {
   renderTrend();
 }
 
-// ── SSE — live updates from bot ───────────────────────────────────────────────
+// ── SSE — live updates ───────────────────────────────────────────────────────
 function connectSSE() {
   const evtSource = new EventSource(API + '/events');
   evtSource.addEventListener('new_transaction', e => {
     const row = JSON.parse(e.data);
     row.dateObj = parseDate(row.date);
-    allData.unshift(row);
+    if (!allData.find(r => r.id === row.id)) {
+      allData.unshift(row);
+    }
     populateCatFilter();
     renderSummary();
     renderCatBars();
@@ -340,7 +342,7 @@ function connectSSE() {
   evtSource.onerror = () => {
     document.getElementById('conn-status').textContent = '🔴 Disconnected';
     document.getElementById('conn-status').style.color = 'var(--expense)';
-    setTimeout(connectSSE, 5000); // reconnect
+    setTimeout(connectSSE, 5000);
   };
   evtSource.onopen = () => {
     document.getElementById('conn-status').textContent = '🟢 Live';
@@ -349,11 +351,25 @@ function connectSSE() {
 }
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
-function parseDate(s){const m=s.match(/(\d{2})\/(\d{2})\/(\d{4}),\s*(\d{2}):(\d{2})/);if(!m)return new Date(0);return new Date(+m[3],+m[2]-1,+m[1],+m[4],+m[5]);}
+function parseDate(s) {
+  if (!s) return new Date(0);
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) return d;
+  const m = String(s).match(/(\d{2})\/(\d{2})\/(\d{4}),\s*(\d{2}):(\d{2})/);
+  if (!m) return new Date(0);
+  return new Date(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]);
+}
+
+function fmtDisplayDate(s) {
+  const d = parseDate(s);
+  if (!d || isNaN(d.getTime()) || d.getTime() === 0) return s || '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function fmt(v){return'\u20b9'+Math.abs(v).toLocaleString('en-IN',{maximumFractionDigits:0});}
 function fmtSigned(v){return(v>=0?'+':'\u2212')+'\u20b9'+Math.abs(v).toLocaleString('en-IN',{maximumFractionDigits:0});}
 function walletClass(w){return'pill '+({'UPI':'pill-upi','Cash':'pill-cash','Card':'pill-card','Bank Transfer':'pill-bank'}[w]||'pill-upi');}
-function nowStr(){const d=new Date(),p=n=>String(n).padStart(2,'0');return p(d.getDate())+'/'+p(d.getMonth()+1)+'/'+d.getFullYear()+', '+p(d.getHours())+':'+p(d.getMinutes());}
 
 // ── Summary cards ─────────────────────────────────────────────────────────────
 function renderSummary(){
@@ -371,7 +387,7 @@ function renderSummary(){
   document.getElementById('txn-count').textContent=allData.length;
   if(allData.length){
     const s=[...allData].sort((a,b)=>a.dateObj-b.dateObj);
-    document.getElementById('txn-range').textContent=s[0].date.split(',')[0]+' \u2192 '+s[s.length-1].date.split(',')[0];
+    document.getElementById('txn-range').textContent=fmtDisplayDate(s[0].date).split(',')[0]+' \u2192 '+fmtDisplayDate(s[s.length-1].date).split(',')[0];
   }
 }
 
@@ -395,7 +411,10 @@ function renderCatBars(){
 function renderTrend(){
   const canvas=document.getElementById('trend-chart');if(!canvas)return;
   const byDay={};
-  allData.filter(r=>r.type==='Expense').forEach(r=>{const k=r.dateObj.toISOString().slice(0,10);byDay[k]=(byDay[k]||0)+Math.abs(r.amount);});
+  allData.filter(r=>r.type==='Expense').forEach(r=>{
+    const k=r.dateObj.toISOString().slice(0,10);
+    byDay[k]=(byDay[k]||0)+Math.abs(r.amount);
+  });
   const days=Object.keys(byDay).sort().slice(-60);if(!days.length)return;
   const vals=days.map(d=>byDay[d]),maxV=Math.max(...vals);
   const W=canvas.parentElement.clientWidth-48,H=220;
@@ -433,7 +452,7 @@ function applyFilters(){
   });
   filtered.sort((a,b)=>{
     let av,bv;
-    if(sortCol==='id'||sortCol==='date'){av=a.id||0;bv=b.id||0;}
+    if(sortCol==='id'||sortCol==='date'){av=a.dateObj?a.dateObj.getTime():0;bv=b.dateObj?b.dateObj.getTime():0;}
     else if(sortCol==='amount'){av=a.amount;bv=b.amount;}
     else{av=(a[sortCol]||'').toLowerCase();bv=(b[sortCol]||'').toLowerCase();}
     return av<bv?-sortDir:av>bv?sortDir:0;
@@ -447,7 +466,8 @@ function renderTable(){
   if(!filtered.length){tbody.innerHTML='<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">&#128269;</div><p>No transactions match your filters.</p></div></td></tr>';renderPagination();return;}
   tbody.innerHTML=rows.map(r=>{
     const isExp=r.type==='Expense',cc=CAT_COLORS[r.category]||'#8b5cf6';
-    return'<tr><td class="td-date">'+r.date+'</td><td><span class="pill pill-type-'+(isExp?'expense':'income')+'">'+r.type+'</span></td><td><span class="pill" style="background:'+cc+'22;color:'+cc+'">'+r.category+'</span></td><td class="td-amount '+(isExp?'expense':'income')+'">'+(isExp?'\u2212':'+')+fmt(r.amount)+'</td><td><span class="'+walletClass(r.wallet)+'">'+r.wallet+'</span></td><td class="td-memo">'+(r.memo||'<span style="opacity:.3">\u2014</span>')+'</td></tr>';
+    const displayDate = fmtDisplayDate(r.date);
+    return'<tr><td class="td-date">'+displayDate+'</td><td><span class="pill pill-type-'+(isExp?'expense':'income')+'">'+r.type+'</span></td><td><span class="pill" style="background:'+cc+'22;color:'+cc+'">'+r.category+'</span></td><td class="td-amount '+(isExp?'expense':'income')+'">'+(isExp?'\u2212':'+')+fmt(r.amount)+'</td><td><span class="'+walletClass(r.wallet)+'">'+r.wallet+'</span></td><td class="td-memo">'+(r.memo||'<span style="opacity:.3">\u2014</span>')+'</td></tr>';
   }).join('');renderPagination();
 }
 
@@ -523,10 +543,9 @@ function retreat(){if(modalStep>1){modalStep--;renderModalStep();}}
 
 async function logTxn(){
   const amount=mType==='Expense'?-Math.abs(parseFloat(mAmount)):Math.abs(parseFloat(mAmount));
-  const body={date:nowStr(),type:mType,category:mCategory,amount,currency:'INR',memo:mMemo,wallet:mWallet};
+  const body={date:new Date().toISOString(),type:mType,category:mCategory,amount,currency:'INR',memo:mMemo,wallet:mWallet};
   const res = await fetchAPI('/transactions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(!res||!res.ok){showToast('\u274c','Failed to save transaction.');return;}
-  // SSE will auto-update allData, but also add locally for instant feedback
   const row={...res.data, dateObj:parseDate(res.data.date)};
   if(!allData.find(r=>r.id===row.id)) allData.unshift(row);
   populateCatFilter();applyFilters();renderSummary();renderCatBars();renderTrend();
@@ -545,26 +564,44 @@ function exportCSV(){
   showToast('\ud83d\udce4','Exported '+allData.length+' transactions.');
 }
 
-// ── Import ────────────────────────────────────────────────────────────────────
+// ── Import (Batch) ───────────────────────────────────────────────────────────
 function importCSV(file){
   const rd=new FileReader();rd.onload=async e=>{
     try{
-      const lines=e.target.result.trim().split('\n');let added=0;
-      const existing=new Set(allData.map(r=>r.date+'|'+r.amount+'|'+r.memo));
+      const lines=e.target.result.trim().split('\n');
+      const rowsToImport = [];
       for(let i=1;i<lines.length;i++){
         const l=lines[i].trim();if(!l)continue;
         const parts=[];let inq=false,cur='';
         for(const ch of l){if(ch==='"'&&!inq)inq=true;else if(ch==='"'&&inq)inq=false;else if(ch===','&&!inq){parts.push(cur);cur='';}else cur+=ch;}parts.push(cur);
         if(parts.length<7)continue;const amount=parseFloat(parts[3]);if(isNaN(amount))continue;
-        const row={date:parts[0].trim(),type:parts[1].trim(),category:parts[2].trim(),amount,currency:parts[4].trim(),memo:parts[5].trim(),wallet:parts[6].trim()};
-        const key=row.date+'|'+row.amount+'|'+row.memo;
-        if(!existing.has(key)){
-          const res=await fetchAPI('/transactions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row)});
-          if(res&&res.ok){added++;existing.add(key);}
-        }
+        rowsToImport.push({
+          date:parts[0].trim(),
+          type:parts[1].trim(),
+          category:parts[2].trim(),
+          amount,
+          currency:parts[4].trim()||'INR',
+          memo:parts[5].trim(),
+          wallet:parts[6].trim()
+        });
       }
-      showToast('\ud83d\udcc2','Imported '+added+' new transactions. Reloading...');
-      setTimeout(loadData, 500);
+      if (!rowsToImport.length) {
+        showToast('\u26a0\ufe0f', 'No valid rows found in CSV.');
+        return;
+      }
+
+      const res = await fetchAPI('/transactions/batch', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ transactions: rowsToImport })
+      });
+
+      if (res && res.ok) {
+        showToast('\ud83d\udcc2', `Imported ${res.count} new transactions.`);
+        await loadData();
+      } else {
+        showToast('\u274c', 'Failed to batch import CSV.');
+      }
     }catch(e2){showToast('\u274c','Failed to import CSV.');}
   };rd.readAsText(file);
 }
