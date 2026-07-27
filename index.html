@@ -219,6 +219,7 @@
           <th data-col="amount">Amount <span class="sort-icon">&#8597;</span></th>
           <th data-col="wallet">Wallet <span class="sort-icon">&#8597;</span></th>
           <th data-col="memo">Memo <span class="sort-icon">&#8597;</span></th>
+          <th style="width:85px">Actions</th>
         </tr></thead>
         <tbody id="txn-body"></tbody>
       </table>
@@ -294,7 +295,7 @@ const INCOME_CATS  = ['Work','Return','Gift','Other'];
 const CAT_COLORS   = {Food:'#f59e0b',College:'#6366f1',Personal:'#ec4899',Transportation:'#14b8a6',Rent:'#f43f5e',Bills:'#3b82f6',Internship:'#8b5cf6',Miscellaneous:'#64748b',Work:'#10b981',Return:'#22d3ee',Gift:'#f97316',Other:'#94a3b8'};
 const ROWS_PER_PAGE = 20;
 let allData=[],filtered=[],currentPage=1,sortCol='id',sortDir=-1;
-let modalStep=1,mType='',mCategory='',mWallet='',mAmount='',mMemo='';
+let modalStep=1,mType='',mCategory='',mWallet='',mAmount='',mMemo='',editingId=null;
 
 // ── API helpers ───────────────────────────────────────────────────────────────
 async function fetchAPI(path, opts={}) {
@@ -327,12 +328,17 @@ function connectSSE() {
     if (!allData.find(r => r.id === row.id)) {
       allData.unshift(row);
     }
-    populateCatFilter();
-    renderSummary();
-    renderCatBars();
-    applyFilters();
-    renderTrend();
+    populateCatFilter(); renderSummary(); renderCatBars(); applyFilters(); renderTrend();
     showToast('\u26a1', `New: ${row.type} | \u20b9${Math.abs(row.amount)} | ${row.category} | "${row.memo}"`);
+  });
+  evtSource.addEventListener('update_transaction', e => {
+    const row = JSON.parse(e.data);
+    row.dateObj = parseDate(row.date);
+    const idx = allData.findIndex(r => r.id === row.id);
+    if (idx !== -1) allData[idx] = row;
+    else allData.unshift(row);
+    populateCatFilter(); renderSummary(); renderCatBars(); applyFilters(); renderTrend();
+    showToast('\u270f\ufe0f', `Updated: ${row.type} | \u20b9${Math.abs(row.amount)} | ${row.category}`);
   });
   evtSource.addEventListener('delete_transaction', e => {
     const {id} = JSON.parse(e.data);
@@ -463,11 +469,11 @@ function applyFilters(){
 function renderTable(){
   const tbody=document.getElementById('txn-body');
   const rows=filtered.slice((currentPage-1)*ROWS_PER_PAGE,currentPage*ROWS_PER_PAGE);
-  if(!filtered.length){tbody.innerHTML='<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">&#128269;</div><p>No transactions match your filters.</p></div></td></tr>';renderPagination();return;}
+  if(!filtered.length){tbody.innerHTML='<tr><td colspan="7"><div class="empty-state"><div class="empty-state-icon">&#128269;</div><p>No transactions match your filters.</p></div></td></tr>';renderPagination();return;}
   tbody.innerHTML=rows.map(r=>{
     const isExp=r.type==='Expense',cc=CAT_COLORS[r.category]||'#8b5cf6';
     const displayDate = fmtDisplayDate(r.date);
-    return'<tr><td class="td-date">'+displayDate+'</td><td><span class="pill pill-type-'+(isExp?'expense':'income')+'">'+r.type+'</span></td><td><span class="pill" style="background:'+cc+'22;color:'+cc+'">'+r.category+'</span></td><td class="td-amount '+(isExp?'expense':'income')+'">'+(isExp?'\u2212':'+')+fmt(r.amount)+'</td><td><span class="'+walletClass(r.wallet)+'">'+r.wallet+'</span></td><td class="td-memo">'+(r.memo||'<span style="opacity:.3">\u2014</span>')+'</td></tr>';
+    return'<tr><td class="td-date">'+displayDate+'</td><td><span class="pill pill-type-'+(isExp?'expense':'income')+'">'+r.type+'</span></td><td><span class="pill" style="background:'+cc+'22;color:'+cc+'">'+r.category+'</span></td><td class="td-amount '+(isExp?'expense':'income')+'">'+(isExp?'\u2212':'+')+fmt(r.amount)+'</td><td><span class="'+walletClass(r.wallet)+'">'+r.wallet+'</span></td><td class="td-memo">'+(r.memo||'<span style="opacity:.3">\u2014</span>')+'</td><td><button class="btn btn-ghost btn-sm" style="padding:3px 8px;margin-right:4px;" onclick="editTxn('+r.id+')" title="Edit">&#9999;&#ufe0f</button><button class="btn btn-ghost btn-sm" style="padding:3px 8px;color:var(--expense);" onclick="deleteTxn('+r.id+')" title="Delete">&#128465;&#ufe0f</button></td></tr>';
   }).join('');renderPagination();
 }
 
@@ -503,11 +509,44 @@ function initSort(){
   document.getElementById('th-date').classList.add('sorted');
 }
 
-// ── Modal — Add Transaction ───────────────────────────────────────────────────
+// ── Edit & Delete Actions ─────────────────────────────────────────────────────
+function editTxn(id) {
+  const item = allData.find(r => r.id === id);
+  if (!item) return;
+  editingId = id;
+  modalStep = 1;
+  mType = item.type;
+  mCategory = item.category;
+  mWallet = item.wallet;
+  mAmount = Math.abs(item.amount);
+  mMemo = item.memo || '';
+
+  document.getElementById('modal-amount').value = mAmount;
+  document.getElementById('modal-memo').value = mMemo;
+
+  openModal();
+  modalStep = 5;
+  renderModalStep();
+}
+
+async function deleteTxn(id) {
+  if (!confirm('Are you sure you want to delete this transaction?')) return;
+  const res = await fetchAPI('/transactions/' + id, { method: 'DELETE' });
+  if (res && res.ok) {
+    allData = allData.filter(r => r.id !== id);
+    populateCatFilter(); applyFilters(); renderSummary(); renderCatBars(); renderTrend();
+    showToast('\ud83d\uddd1\ufe0f', 'Transaction deleted successfully.');
+  } else {
+    showToast('\u274c', 'Failed to delete transaction.');
+  }
+}
+
+// ── Modal — Add / Edit Transaction ────────────────────────────────────────────
 function openModal(){resetModal();document.getElementById('modal-overlay').classList.add('open');document.body.style.overflow='hidden';}
-function closeModal(){document.getElementById('modal-overlay').classList.remove('open');document.body.style.overflow='';}
+function closeModal(){editingId=null;document.getElementById('modal-overlay').classList.remove('open');document.body.style.overflow='';}
 
 function resetModal(){
+  editingId=null;
   modalStep=1;mType=mCategory=mWallet=mAmount=mMemo='';
   document.getElementById('modal-amount').value='';document.getElementById('modal-memo').value='';
   document.querySelectorAll('.toggle-btn').forEach(b=>b.classList.remove('selected','selected-income','selected-expense'));
@@ -519,7 +558,7 @@ function renderModalStep(){
   for(let i=1;i<=4;i++){const d=document.getElementById('sdot-'+i);d.classList.remove('active','done');if(i<modalStep)d.classList.add('done');if(i===Math.min(modalStep,4))d.classList.add('active');}
   const back=document.getElementById('modal-back'),next=document.getElementById('modal-next');
   back.style.display=modalStep===1?'none':'flex';
-  next.textContent=modalStep===5?'\u2705 Log It':modalStep===4?'Preview \u2192':'Next \u2192';
+  next.textContent=modalStep===5?(editingId?'\u2705 Update':'\u2705 Log It'):modalStep===4?'Preview \u2192':'Next \u2192';
   if(modalStep===5){
     const isExp=mType==='Expense';
     document.getElementById('confirm-box').innerHTML='<div><strong>Type:</strong> '+mType+' &nbsp;|&nbsp; <strong>Category:</strong> '+mCategory+' &nbsp;|&nbsp; <strong>Wallet:</strong> '+mWallet+'</div><div><strong>Memo:</strong> '+(mMemo||'\u2014')+'</div><span class="confirm-highlight'+(isExp?'':' income')+'">'+(isExp?'\u2212':'+')+fmt(Math.abs(parseFloat(mAmount)))+'</span>';
@@ -544,13 +583,24 @@ function retreat(){if(modalStep>1){modalStep--;renderModalStep();}}
 async function logTxn(){
   const amount=mType==='Expense'?-Math.abs(parseFloat(mAmount)):Math.abs(parseFloat(mAmount));
   const body={date:new Date().toISOString(),type:mType,category:mCategory,amount,currency:'INR',memo:mMemo,wallet:mWallet};
-  const res = await fetchAPI('/transactions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  
+  let res;
+  if (editingId) {
+    res = await fetchAPI('/transactions/' + editingId, { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  } else {
+    res = await fetchAPI('/transactions', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  }
+
   if(!res||!res.ok){showToast('\u274c','Failed to save transaction.');return;}
   const row={...res.data, dateObj:parseDate(res.data.date)};
-  if(!allData.find(r=>r.id===row.id)) allData.unshift(row);
+  
+  const idx = allData.findIndex(r => r.id === row.id);
+  if (idx !== -1) allData[idx] = row;
+  else allData.unshift(row);
+
   populateCatFilter();applyFilters();renderSummary();renderCatBars();renderTrend();
   closeModal();
-  showToast('\u2705','Logged: '+mType+' | '+(mType==='Expense'?'\u2212':'+')+fmt(Math.abs(amount))+' | '+mCategory+' | '+mWallet+(mMemo?' | "'+mMemo+'"':''));
+  showToast('\u2705', (editingId ? 'Updated: ' : 'Logged: ') + mType + ' | ' + (mType==='Expense'?'\u2212':'+') + fmt(Math.abs(amount)) + ' | ' + mCategory + ' | ' + mWallet + (mMemo?' | "'+mMemo+'"':''));
 }
 
 // ── Export ────────────────────────────────────────────────────────────────────

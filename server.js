@@ -50,9 +50,11 @@ app.get('/api/events', (req, res) => {
 // Endpoint for external processes (e.g. standalone Discord Bot) to broadcast SSE
 app.post('/api/events-internal', (req, res) => {
   try {
-    const row = req.body;
-    if (row) {
-      broadcast('new_transaction', row);
+    const { event, data } = req.body;
+    if (event && data) {
+      broadcast(event, data);
+    } else if (req.body) {
+      broadcast('new_transaction', req.body);
     }
     res.json({ ok: true });
   } catch (e) {
@@ -117,6 +119,19 @@ app.post('/api/transactions', (req, res) => {
 
     broadcast('new_transaction', row);
     res.status(201).json({ ok: true, data: row });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.put('/api/transactions/:id', (req, res) => {
+  try {
+    const updated = db.updateById(req.params.id, req.body);
+    if (!updated) {
+      return res.status(404).json({ ok: false, error: 'Transaction not found' });
+    }
+    broadcast('update_transaction', updated);
+    res.json({ ok: true, data: updated });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }

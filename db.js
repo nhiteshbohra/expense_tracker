@@ -138,7 +138,6 @@ function getAll({ type, category, wallet, from, to, search, limit, offset } = {}
   }
   if (to) {
     whereClauses.push('date <= ?');
-    // Ensure "to" date extends through the end of that day
     const toDate = new Date(toIsoDate(to));
     toDate.setHours(23, 59, 59, 999);
     params.push(toDate.toISOString());
@@ -214,6 +213,30 @@ function insertBatch(rows) {
   return insertedIds.map(id => getById(id));
 }
 
+function updateById(id, row) {
+  const existing = getById(id);
+  if (!existing) return null;
+
+  const stmt = db.prepare(`
+    UPDATE transactions
+    SET date = ?, type = ?, category = ?, amount = ?, currency = ?, memo = ?, wallet = ?
+    WHERE id = ?
+  `);
+
+  const isoDate = toIsoDate(row.date || existing.date);
+  stmt.run(
+    isoDate,
+    row.type || existing.type,
+    row.category || existing.category,
+    parseFloat(row.amount !== undefined ? row.amount : existing.amount),
+    row.currency || existing.currency || 'INR',
+    row.memo !== undefined ? row.memo : existing.memo,
+    row.wallet || existing.wallet,
+    id
+  );
+  return getById(id);
+}
+
 function getById(id) {
   return db.prepare('SELECT * FROM transactions WHERE id = ?').get(id);
 }
@@ -235,4 +258,4 @@ function deleteById(id) {
   return db.prepare('DELETE FROM transactions WHERE id = ?').run(id);
 }
 
-module.exports = { getAll, insert, insertBatch, getById, getSummary, deleteById };
+module.exports = { getAll, insert, insertBatch, updateById, getById, getSummary, deleteById };
