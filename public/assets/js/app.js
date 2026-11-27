@@ -812,7 +812,8 @@ window.addEventListener('DOMContentLoaded', () => {
     try {
       const text = await file.text();
       const res = await api.importCsv(text);
-      showToast('✓', `Imported ${res.imported} transactions`);
+      const dupMsg = res.duplicatesSkipped ? ` (${res.duplicatesSkipped} existing skipped)` : '';
+      showToast('✓', `Imported ${res.imported} new transactions${dupMsg}`);
       await loadAllData();
     } catch (err) {
       showToast('!', err.message);

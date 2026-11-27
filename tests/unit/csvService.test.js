@@ -91,6 +91,13 @@ describe('csvService RFC-4180 & 411-row ground truth', () => {
 
       const totals2 = createTransactionModel(db2).getTotals();
       assert.deepEqual(totals2, totals);
+
+      // Re-importing the same cumulative CSV + 1 new row must skip all 417 existing rows and add only 1
+      const novExtra = `${rawCsv.trimEnd()}\n"29/11/2026, 10:00","Expense","Food","-95.00","INR","november-new","UPI"\n`;
+      const res3 = csvService1.importCsv(novExtra);
+      assert.equal(res3.imported, 1);
+      assert.equal(res3.duplicatesSkipped, 417);
+      assert.equal(createTransactionModel(db1).countAll(), 418);
     } finally {
       db1.close();
       db2.close();

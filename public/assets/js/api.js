@@ -1,7 +1,21 @@
 'use strict';
 
+import { localStore } from './localStore.js';
+
 const QUEUE_KEY = 'mm_offline_queue_v1';
 const CACHE_KEY = 'mm_snapshot_cache_v1';
+
+function isCapacitorStandalone() {
+  return typeof window !== 'undefined' && Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+}
+
+function getApiBase() {
+  try {
+    const custom = localStorage.getItem('mm_server_url');
+    if (custom) return custom.replace(/\/+$/, '');
+  } catch (_) {}
+  return '';
+}
 
 function readQueue() {
   try {
@@ -36,7 +50,8 @@ export function loadSnapshotCache() {
 }
 
 async function rawFetch(url, options = {}) {
-  const res = await fetch(url, options);
+  const base = url.startsWith('/') ? getApiBase() : '';
+  const res = await fetch(`${base}${url}`, options);
   const contentType = res.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await res.json() : await res.text();
   if (!res.ok) {
@@ -104,93 +119,120 @@ export async function flushOfflineQueue() {
   return { flushed, remaining: remaining.length };
 }
 
+async function withNativeFallback(fnName, remoteFn, ...args) {
+  if (isCapacitorStandalone() && !getApiBase()) {
+    return localStore[fnName](...args);
+  }
+  try {
+    return await remoteFn(...args);
+  } catch (err) {
+    if (isCapacitorStandalone() && !err.status && typeof localStore[fnName] === 'function') {
+      return localStore[fnName](...args);
+    }
+    throw err;
+  }
+}
+
 export const api = {
-  getSummary: () => rawFetch('/api/summary'),
-  getTransactions: (params = {}) => {
-    const qs = new URLSearchParams();
-    Object.entries(params).forEach(([k, v]) => {
-      if (v !== undefined && v !== null && v !== '') qs.set(k, v);
-    });
-    return rawFetch(`/api/transactions?${qs.toString()}`);
-  },
+  getSummary: () => withNativeFallback('getSummary', () => rawFetch('/api/summary')),
+  getTransactions: (params = {}) =>
+    withNativeFallback('getTransactions', (p) => {
+      const qs = new URLSearchParams();
+      Object.entries(p).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== '') qs.set(k, v);
+      });
+      return rawFetch(`/api/transactions?${qs.toString()}`);
+    }, params),
   createTransaction: (payload) =>
-    mutate('/api/transactions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
+    withNativeFallback('createTransaction', (p) =>
+      mutate('/api/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
   updateTransaction: (id, payload) =>
-    mutate(`/api/transactions/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
+    withNativeFallback('updateTransaction', (i, p) =>
+      mutate(`/api/transactions/${i}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), id, payload),
   deleteTransaction: (id) =>
-    mutate(`/api/transactions/${id}`, { method: 'DELETE' }),
+    withNativeFallback('deleteTransaction', (i) =>
+      mutate(`/api/transactions/${i}`, { method: 'DELETE' }), id),
 
-  getWallets: () => rawFetch('/api/wallets'),
+  getWallets: () => withNativeFallback('getWallets', () => rawFetch('/api/wallets')),
   createWallet: (payload) =>
-    mutate('/api/wallets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
+    withNativeFallback('createWallet', (p) =>
+      mutate('/api/wallets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
 
-  getCategories: () => rawFetch('/api/categories'),
+  getCategories: () => withNativeFallback('getCategories', () => rawFetch('/api/categories')),
 
-  getBudgets: () => rawFetch('/api/budgets'),
+  getBudgets: () => withNativeFallback('getBudgets', () => rawFetch('/api/budgets')),
   saveBudget: (payload) =>
-    mutate('/api/budgets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
+    withNativeFallback('saveBudget', (p) =>
+      mutate('/api/budgets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
 
-  getGoals: () => rawFetch('/api/goals'),
+  getGoals: () => withNativeFallback('getGoals', () => rawFetch('/api/goals')),
   createGoal: (payload) =>
-    mutate('/api/goals', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
+    withNativeFallback('createGoal', (p) =>
+      mutate('/api/goals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
   addGoalFunds: (id, amount) =>
-    mutate(`/api/goals/${id}/add-funds`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount })
-    }),
+    withNativeFallback('addGoalFunds', (i, a) =>
+      mutate(`/api/goals/${i}/add-funds`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: a })
+      }), id, amount),
 
-  getDebts: () => rawFetch('/api/debts'),
+  getDebts: () => withNativeFallback('getDebts', () => rawFetch('/api/debts')),
   createDebt: (payload) =>
-    mutate('/api/debts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
+    withNativeFallback('createDebt', (p) =>
+      mutate('/api/debts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
   payDebt: (id, amount) =>
-    mutate(`/api/debts/${id}/pay`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount })
-    }),
+    withNativeFallback('payDebt', (i, a) =>
+      mutate(`/api/debts/${i}/pay`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: a })
+      }), id, amount),
 
-  getRecurring: () => rawFetch('/api/recurring'),
+  getRecurring: () => withNativeFallback('getRecurring', () => rawFetch('/api/recurring')),
   createRecurring: (payload) =>
-    mutate('/api/recurring', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
+    withNativeFallback('createRecurring', (p) =>
+      mutate('/api/recurring', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
   executeRecurring: (id) =>
-    mutate(`/api/recurring/${id}/execute`, { method: 'POST' }),
+    withNativeFallback('executeRecurring', (i) =>
+      mutate(`/api/recurring/${i}/execute`, { method: 'POST' }), id),
 
-  getTemplates: () => rawFetch('/api/templates'),
+  getTemplates: () => withNativeFallback('getTemplates', () => rawFetch('/api/templates')),
   createTemplate: (payload) =>
-    mutate('/api/templates', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
+    withNativeFallback('createTemplate', (p) =>
+      mutate('/api/templates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
 
   importCsv: (csvText) =>
     rawFetch('/api/import/csv', {

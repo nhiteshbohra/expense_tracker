@@ -3,8 +3,18 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+if [[ -d "$HOME/Android/jdk-21" ]]; then
+  export JAVA_HOME="$HOME/Android/jdk-21"
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
+
 echo "1. Syncing web assets from public/ into Capacitor android/..."
 npx cap sync android
+
+if [[ -d "$HOME/Android/jdk-21" ]]; then
+  export JAVA_HOME="$HOME/Android/jdk-21"
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
 
 if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
   if [[ -d "$HOME/Android/Sdk" ]]; then
@@ -22,9 +32,14 @@ if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
   fi
 fi
 
+if [[ -d "$HOME/Android/jdk-21" ]]; then
+  export JAVA_HOME="$HOME/Android/jdk-21"
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
+
 echo "2. Building Debug APK via Gradle..."
 cd android
-./gradlew assembleDebug
+./gradlew assembleDebug --no-daemon
 
 APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
 if [[ -f "$APK_PATH" ]]; then

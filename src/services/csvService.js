@@ -231,13 +231,55 @@ function createCsvService(db) {
   const walletModel = createWalletModel(db);
   const categoryModel = createCategoryModel(db);
 
+  function buildFingerprint({ date, type, category, amount_paise, amount, currency, memo, wallet, transfer_wallet }) {
+    const paise = amount_paise !== undefined && amount_paise !== null
+      ? Math.round(Number(amount_paise))
+      : Math.round(Number(amount || 0) * 100);
+    return [
+      date,
+      type,
+      category || '',
+      paise,
+      currency || DEFAULT_CURRENCY,
+      memo !== undefined && memo !== null ? String(memo) : '',
+      wallet || DEFAULT_WALLET,
+      transfer_wallet || ''
+    ].join('|');
+  }
+
   function importCsv(csvText) {
     const { rows, errors } = parseTransactionsCsv(csvText);
 
+    // Build multiset of existing active transactions so cumulative CSV uploads
+    // (e.g. Sept export followed by Nov export) only add genuinely new rows
+    // while still preserving intentional duplicate occurrences within a single CSV.
+    const existingCounts = new Map();
+    const existingRows = db.prepare(`
+      SELECT date, type, category, amount, amount_paise, currency, memo, wallet, transfer_wallet
+      FROM transactions
+      WHERE deleted_at IS NULL
+    `).all();
+    for (const ex of existingRows) {
+      const k = buildFingerprint(ex);
+      existingCounts.set(k, (existingCounts.get(k) || 0) + 1);
+    }
+
+    const seenInCsv = new Map();
     let imported = 0;
+    let duplicatesSkipped = 0;
+
     db.exec('BEGIN IMMEDIATE');
     try {
       for (const row of rows) {
+        const key = buildFingerprint(row);
+        const occurrence = (seenInCsv.get(key) || 0) + 1;
+        seenInCsv.set(key, occurrence);
+
+        if (occurrence <= (existingCounts.get(key) || 0)) {
+          duplicatesSkipped++;
+          continue;
+        }
+
         walletModel.createIfNotExists({ name: row.wallet });
         if (row.transfer_wallet) {
           walletModel.createIfNotExists({ name: row.transfer_wallet });
@@ -260,6 +302,7 @@ function createCsvService(db) {
 
     return {
       imported,
+      duplicatesSkipped,
       skipped: errors.length,
       errors
     };

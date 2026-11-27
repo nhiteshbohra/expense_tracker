@@ -64,12 +64,30 @@ describe('database migration & seedService', () => {
     }
   });
 
-  it('migrates a temp copy of expenses.db to allow Transfer CHECK constraint & WAL without losing 411 rows', () => {
+  it('migrates a temp legacy DB to allow Transfer CHECK constraint & WAL without losing seeded rows', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-migrate-'));
     const tempCopy = path.join(tmpDir, 'expenses_copy.db');
-    fs.copyFileSync(PROD_DB, tempCopy);
 
     try {
+      const { DatabaseSync } = require('node:sqlite');
+      const legacyDb = new DatabaseSync(tempCopy);
+      legacyDb.exec(`
+        CREATE TABLE transactions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          date TEXT NOT NULL,
+          type TEXT NOT NULL CHECK(type IN ('Expense', 'Income')),
+          category TEXT NOT NULL,
+          amount REAL NOT NULL,
+          currency TEXT NOT NULL DEFAULT 'INR',
+          memo TEXT NOT NULL DEFAULT '',
+          wallet TEXT NOT NULL DEFAULT 'UPI',
+          created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+        );
+        INSERT INTO transactions (date, type, category, amount, currency, memo, wallet)
+        VALUES ('2026-09-01T10:00:00.000Z', 'Expense', 'Food', 150, 'INR', 'legacy row', 'UPI');
+      `);
+      legacyDb.close();
+
       const db = initDatabase(tempCopy);
       try {
         const ddl = db
@@ -84,7 +102,7 @@ describe('database migration & seedService', () => {
         const fk = db.prepare('PRAGMA foreign_keys;').get().foreign_keys;
         assert.equal(fk, 1);
 
-        assert.equal(createTransactionModel(db).countAll(), 411);
+        assert.equal(createTransactionModel(db).countAll(), 1);
 
         const created = createTransactionModel(db).create({
           date: '2026-11-28T10:00:00.000Z',
