@@ -171,7 +171,20 @@ export const localStore = {
     save(db);
     return w;
   },
+  deleteWallet: (id) => {
+    const db = load();
+    db.wallets = db.wallets.filter((w) => w.id !== Number(id));
+    save(db);
+    return { ok: true };
+  },
   getCategories: () => load().categories,
+  createCategory: (payload) => {
+    const db = load();
+    const c = { id: ++db.nextId, color: '#059669', ...payload };
+    db.categories.push(c);
+    save(db);
+    return c;
+  },
   getBudgets: () => {
     const db = load();
     const monthPrefix = new Date().toISOString().slice(0, 7);
@@ -192,6 +205,12 @@ export const localStore = {
     save(db);
     return payload;
   },
+  deleteBudget: (id) => {
+    const db = load();
+    db.budgets = db.budgets.filter((b) => b.id !== Number(id));
+    save(db);
+    return { ok: true };
+  },
   getGoals: () => load().goals.map((g) => ({
     ...g,
     percentage: g.target_amount > 0 ? Math.min(100, Math.round((g.saved_amount / g.target_amount) * 100)) : 0
@@ -209,6 +228,12 @@ export const localStore = {
     if (g) g.saved_amount = (toPaise(g.saved_amount) + toPaise(amount)) / 100;
     save(db);
     return g;
+  },
+  deleteGoal: (id) => {
+    const db = load();
+    db.goals = db.goals.filter((g) => g.id !== Number(id));
+    save(db);
+    return { ok: true };
   },
   getDebts: () => load().debts,
   createDebt: (payload) => {
@@ -228,6 +253,12 @@ export const localStore = {
     save(db);
     return d;
   },
+  deleteDebt: (id) => {
+    const db = load();
+    db.debts = db.debts.filter((d) => d.id !== Number(id));
+    save(db);
+    return { ok: true };
+  },
   getRecurring: () => load().recurring,
   createRecurring: (payload) => {
     const db = load();
@@ -245,6 +276,19 @@ export const localStore = {
     save(db);
     return txn;
   },
+  toggleRecurring: (id, active) => {
+    const db = load();
+    const r = db.recurring.find((x) => x.id === Number(id));
+    if (r) r.active = active ? 1 : 0;
+    save(db);
+    return r;
+  },
+  deleteRecurring: (id) => {
+    const db = load();
+    db.recurring = db.recurring.filter((r) => r.id !== Number(id));
+    save(db);
+    return { ok: true };
+  },
   getTemplates: () => load().templates,
   createTemplate: (payload) => {
     const db = load();
@@ -253,10 +297,39 @@ export const localStore = {
     save(db);
     return t;
   },
+  deleteTemplate: (id) => {
+    const db = load();
+    db.templates = db.templates.filter((t) => t.id !== Number(id));
+    save(db);
+    return { ok: true };
+  },
   getCurrentDevice: () => load().device,
   listDevices: () => load().devices,
   listConflicts: () => load().conflicts,
   listBackups: () => load().backups,
+  listSyncSessions: () => [],
+  listTags: () => load().tags || [],
+  createTag: (name, color = '#059669') => {
+    const db = load();
+    if (!db.tags) db.tags = [];
+    const t = { id: ++db.nextId, name, color, created_at: new Date().toISOString() };
+    db.tags.push(t);
+    save(db);
+    return t;
+  },
+  deleteTag: (id) => {
+    const db = load();
+    db.tags = (db.tags || []).filter((t) => t.id !== Number(id));
+    save(db);
+    return { ok: true };
+  },
+  getSettings: () => load().settings || {},
+  updateSettings: (settings) => {
+    const db = load();
+    db.settings = { ...(db.settings || {}), ...settings };
+    save(db);
+    return db.settings;
+  },
   getDiagnostics: () => ({
     mdns_service: '_expensetracker._tcp.local',
     multicast_address: '224.0.0.251:41234',

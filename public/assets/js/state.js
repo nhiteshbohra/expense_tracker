@@ -16,9 +16,9 @@ export const state = {
   editingTxnId: null,
   activeGoalId: null,
   activeDebtId: null,
-  isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   isSyncing: false,
-  pendingSyncCount: 0
+  pendingSyncCount: 0,
+  openConflictsCount: 0
 };
 
 export function escapeHtml(str) {

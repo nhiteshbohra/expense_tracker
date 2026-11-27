@@ -170,7 +170,15 @@ export const api = {
         body: JSON.stringify(p)
       }), payload),
 
+  deleteWallet: (id) => withNativeFallback('deleteWallet', (i) => mutate(`/api/wallets/${i}`, { method: 'DELETE' }), id),
   getCategories: () => withNativeFallback('getCategories', () => rawFetch('/api/categories')),
+  createCategory: (payload) =>
+    withNativeFallback('createCategory', (p) =>
+      mutate('/api/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
 
   getBudgets: () => withNativeFallback('getBudgets', () => rawFetch('/api/budgets')),
   saveBudget: (payload) =>
@@ -180,6 +188,7 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(p)
       }), payload),
+  deleteBudget: (id) => withNativeFallback('deleteBudget', (i) => mutate(`/api/budgets/${i}`, { method: 'DELETE' }), id),
 
   getGoals: () => withNativeFallback('getGoals', () => rawFetch('/api/goals')),
   createGoal: (payload) =>
@@ -196,6 +205,7 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ amount: a })
       }), id, amount),
+  deleteGoal: (id) => withNativeFallback('deleteGoal', (i) => mutate(`/api/goals/${i}`, { method: 'DELETE' }), id),
 
   getDebts: () => withNativeFallback('getDebts', () => rawFetch('/api/debts')),
   createDebt: (payload) =>
@@ -212,6 +222,7 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ amount: a })
       }), id, amount),
+  deleteDebt: (id) => withNativeFallback('deleteDebt', (i) => mutate(`/api/debts/${i}`, { method: 'DELETE' }), id),
 
   getRecurring: () => withNativeFallback('getRecurring', () => rawFetch('/api/recurring')),
   createRecurring: (payload) =>
@@ -224,6 +235,14 @@ export const api = {
   executeRecurring: (id) =>
     withNativeFallback('executeRecurring', (i) =>
       mutate(`/api/recurring/${i}/execute`, { method: 'POST' }), id),
+  toggleRecurring: (id, active) =>
+    withNativeFallback('toggleRecurring', (i, a) =>
+      mutate(`/api/recurring/${i}/toggle`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: a })
+      }), id, active),
+  deleteRecurring: (id) => withNativeFallback('deleteRecurring', (i) => mutate(`/api/recurring/${i}`, { method: 'DELETE' }), id),
 
   getTemplates: () => withNativeFallback('getTemplates', () => rawFetch('/api/templates')),
   createTemplate: (payload) =>
@@ -233,6 +252,7 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(p)
       }), payload),
+  deleteTemplate: (id) => withNativeFallback('deleteTemplate', (i) => mutate(`/api/templates/${i}`, { method: 'DELETE' }), id),
 
   importCsv: (csvText) =>
     rawFetch('/api/import/csv', {
@@ -298,19 +318,22 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ qr_payload, my_host, my_port })
     }),
-  listSyncSessions: () => rawFetch('/api/sync/sessions'),
-  listTags: () => rawFetch('/api/tags'),
+  listSyncSessions: () => withNativeFallback('listSyncSessions', () => rawFetch('/api/sync/sessions')),
+  listTags: () => withNativeFallback('listTags', () => rawFetch('/api/tags')),
   createTag: (name, color) =>
-    rawFetch('/api/tags', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, color })
-    }),
-  getSettings: () => rawFetch('/api/settings'),
+    withNativeFallback('createTag', (n, c) =>
+      rawFetch('/api/tags', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: n, color: c })
+      }), name, color),
+  deleteTag: (id) => withNativeFallback('deleteTag', (i) => rawFetch(`/api/tags/${i}`, { method: 'DELETE' }), id),
+  getSettings: () => withNativeFallback('getSettings', () => rawFetch('/api/settings')),
   updateSettings: (settings) =>
-    rawFetch('/api/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(settings)
-    })
+    withNativeFallback('updateSettings', (s) =>
+      rawFetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(s)
+      }), settings)
 };

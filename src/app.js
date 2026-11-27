@@ -50,24 +50,7 @@ function createApp({ dbPath, csvPath, seed = true } = {}) {
   });
 
   const publicDir = path.join(rootDir, 'public');
-  if (fs.existsSync(publicDir)) {
-    app.use(express.static(publicDir));
-  } else {
-    const serveRootFile = (routePath, fileName) => {
-      app.get(routePath, (req, res, next) => {
-        const target = path.join(rootDir, fileName);
-        if (fs.existsSync(target)) {
-          return res.sendFile(target);
-        }
-        return next();
-      });
-    };
-
-    serveRootFile('/', 'index.html');
-    serveRootFile('/index.html', 'index.html');
-    serveRootFile('/manifest.json', 'manifest.json');
-    serveRootFile('/sw.js', 'sw.js');
-  }
+  app.use(express.static(publicDir));
 
   app.use(errorHandler);
 

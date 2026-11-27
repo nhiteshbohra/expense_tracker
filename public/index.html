@@ -111,6 +111,7 @@
               <div class="stat-val expense tabular" id="stat-expense">-₹0.00</div>
             </div>
           </div>
+          <div id="insight-strip" style="margin-bottom:16px; font-size:12.5px; color:var(--text-muted); display:flex; gap:16px; flex-wrap:wrap;"></div>
 
           <div class="panel">
             <div class="panel-header">
@@ -145,7 +146,12 @@
           <div class="panel">
             <div class="panel-header">
               <div class="panel-title">Transaction Ledger</div>
-              <button class="btn btn-primary btn-sm" id="btn-add-txn">+ New Entry</button>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm date-preset-btn" data-preset="7d">7 Days</button>
+                <button class="btn btn-secondary btn-sm date-preset-btn" data-preset="this-month">This Month</button>
+                <button class="btn btn-secondary btn-sm date-preset-btn" data-preset="last-month">Last Month</button>
+                <button class="btn btn-primary btn-sm" id="btn-add-txn">+ New Entry</button>
+              </div>
             </div>
             <div class="filter-bar">
               <input type="text" id="search-input" class="input-field" placeholder="Search memo or category..." />
@@ -171,6 +177,7 @@
             <div class="panel-header">
               <div class="panel-title">Wallet Management</div>
               <div style="display:flex; gap:8px;">
+                <button class="btn btn-secondary btn-sm" id="btn-add-category">+ Add Category</button>
                 <button class="btn btn-secondary btn-sm" id="btn-add-wallet">+ Add Wallet</button>
                 <button class="btn btn-primary btn-sm" id="btn-tab-transfer">Transfer Funds</button>
               </div>
@@ -195,6 +202,14 @@
               <button class="btn btn-primary btn-sm" id="btn-add-goal">+ New Goal</button>
             </div>
             <div class="goals-grid" id="goals-container"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Tags</div>
+              <button class="btn btn-secondary btn-sm" id="btn-add-tag">+ Add Tag</button>
+            </div>
+            <div id="tags-container" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
           </div>
         </section>
 
@@ -229,6 +244,10 @@
             </div>
             <div id="current-device-card" class="wallet-card"></div>
             <div id="diagnostics-box" style="margin-top:12px; font-size:12px; color:var(--text-dim);"></div>
+            <div style="margin-top:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <input type="url" id="apk-server-url-input" class="input-field" placeholder="PC Server URL for APK sync (e.g. http://192.168.1.70:3000)" style="flex:1; min-width:220px;" />
+              <button class="btn btn-secondary btn-sm" id="btn-save-server-url">Save Sync URL</button>
+            </div>
           </div>
 
           <div class="panel">
@@ -254,6 +273,13 @@
               </div>
             </div>
             <div id="backups-list" class="txn-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Sync Sessions Log</div>
+            </div>
+            <div id="sync-sessions-list" class="txn-list"></div>
           </div>
         </section>
       </main>
@@ -531,6 +557,32 @@
         </div>
       </div>
       <button type="button" class="btn btn-primary btn-block" id="btn-confirm-backup">Encrypt &amp; Save Backup</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD CATEGORY -->
+  <div class="modal-overlay" id="modal-category">
+    <div class="modal-box">
+      <div class="modal-title"><span>Create Category</span><button class="modal-close" data-close="modal-category">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">Category Name</label><input type="text" id="cat-name" class="input-field" placeholder="e.g. Subscriptions" /></div>
+        <div class="form-row">
+          <div><label class="field-label">Type</label><select id="cat-type" class="select-field"><option value="Expense">Expense</option><option value="Income">Income</option></select></div>
+          <div><label class="field-label">Color</label><input type="color" id="cat-color" class="input-field" value="#059669" style="height:38px; padding:4px;" /></div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-category">Save Category</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD TAG -->
+  <div class="modal-overlay" id="modal-tag">
+    <div class="modal-box">
+      <div class="modal-title"><span>Create Tag</span><button class="modal-close" data-close="modal-tag">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">Tag Name</label><input type="text" id="tag-name" class="input-field" placeholder="e.g. reimbursable" /></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-tag">Save Tag</button>
     </div>
   </div>
 
