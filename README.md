@@ -1,52 +1,62 @@
-# Expense Tracker
+# Money Manager — Cross-Platform Expense Tracker
 
-Personal expense tracker featuring a Discord bot for quick entry, SQLite database backend, and a web dashboard interface.
+A clean, minimalist personal finance manager designed for seamless use across **both PC and Phone** with instant real-time sync.
 
-## Features
+Re-engineered from **Money Manager (KTW Apps)** with stripped-down excess bloat, focused features, and an aesthetic UI using curated **Unsplash** imagery.
 
-- **Discord Bot Integration**: Easily log expenses directly via Discord commands.
-- **Web Dashboard**: Modern interactive interface for tracking, categorizing, and viewing expenses.
-- **SQLite Storage**: Persistent and lightweight local data storage.
+---
 
-## Getting Started
+## Features (Curated to Your Exact Selection)
 
-### Prerequisites
+1. **Quick Transaction Logging**: Expense, Income, and Transfer modes with live amount calculator.
+2. **Wallets & Accounts**: Real-time balance tracking across `UPI`, `Cash`, `Bank Account`, and `Card`.
+3. **Wallet Transfers**: 1-click transfers between accounts (e.g. UPI $\rightarrow$ Cash ATM withdrawal).
+4. **Analytics & Charts**: Category spending breakdown (interactive donut chart) and monthly cashflow trend.
+5. **History & Live Search**: Instant filtering by memo/note, type, category, or wallet.
+6. **CSV Import & Export**: Compatible with Money Manager CSV format. Pre-loaded with your **411 past transactions**.
+7. **Monthly Category Budgets**: Set spending limits per category with visual progress bars.
+8. **Recurring Transactions**: Track and auto-schedule recurring expenses (rent, subscriptions) with 1-tap execution.
+9. **Debts & Loans Tracker**: Track money lent to friends or borrowed with repayment logging.
+10. **Savings Goals**: Visual progress cards with Unsplash covers for financial targets.
+11. **1-Tap Quick Presets**: Instant chips for frequent expenses (Chai, Canteen, Taxi, Petrol).
+12. **In-App Calculator**: Embedded arithmetic keypad (`+`, `-`, `*`, `/`, `=`) inside the amount field.
 
-- Node.js (v16 or higher recommended)
-- npm
+---
 
-### Installation
+## How to Run
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/nhiteshbohra/expense-tracker.git
-   cd expense-tracker
-   ```
+### 1. Start the Server
+```bash
+npm start
+```
+The server will start on port `3000`.
 
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
+---
 
-3. Environment Configuration:
-   Create a `.env` file in the root directory with necessary environment variables:
-   ```env
-   PORT=3000
-   DISCORD_TOKEN=your_discord_token_here
-   # Add any additional environment configurations
-   ```
+## How to Access on PC & Phone
 
-### Running the Application
+### 💻 On Your PC
+Open your web browser and visit:
+```
+http://localhost:3000
+```
+> **Tip**: In Chrome / Edge / Brave, click the **"Install" icon** in the address bar to install it as a standalone desktop app!
 
-- **Start Web Dashboard / API Server**:
-  ```bash
-  npm start
-  ```
-- **Start Discord Bot**:
-  ```bash
-  npm run bot
-  ```
+### 📱 On Your Phone (Same Wi-Fi)
+Open your phone's browser and go to your PC's local IP address (printed in the terminal when you start):
+```
+http://192.168.1.70:3000
+```
+> **Tip (Add to Home Screen)**: Tap the browser menu (⋮ on Android or Share on iOS) and tap **"Add to Home Screen"**. It will install with a native app icon and run full-screen without any browser address bar!
 
-## License
+### 🌐 Access Anywhere in the World (Public Sync)
+If you want to log expenses on your phone when you are outside (on mobile data):
+```bash
+npm run tunnel
+```
+This uses the pre-installed `cloudflared` to create a free, private HTTPS link (e.g. `https://random-words.trycloudflare.com`) that you can bookmark on your phone!
 
-ISC
+---
+
+## Real-Time Synchronization
+Any transaction you log on your phone while on the go instantly appears on your PC screen in real time using Server-Sent Events (SSE) with zero manual refreshing.

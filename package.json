@@ -1,16 +1,17 @@
 {
   "name": "hermes-expense-tracker",
   "version": "1.0.0",
-  "description": "Hermes personal expense tracker - Discord bot with SQLite backend and live web dashboard",
+  "description": "Cross-platform Money Manager Expense Tracker with modular Express/SQLite backend and PWA frontend",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "bot": "node bot-discord.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "tunnel": "cloudflared tunnel --url http://localhost:3000",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test": "node --test tests/unit/*.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
-    "discord.js": "^14.14.1",
     "dotenv": "^16.4.5",
     "express": "^4.18.3"
   }

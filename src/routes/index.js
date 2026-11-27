@@ -1,0 +1,37 @@
+'use strict';
+
+const express = require('express');
+const { createEventController } = require('../controllers/eventController');
+const { createTransactionRoutes } = require('./transactions');
+const { createWalletRoutes } = require('./wallets');
+const { createCategoryRoutes } = require('./categories');
+const { createBudgetRoutes } = require('./budgets');
+const { createRecurringRoutes } = require('./recurring');
+const { createDebtRoutes } = require('./debts');
+const { createGoalRoutes } = require('./goals');
+const { createTemplateRoutes } = require('./templates');
+const { createAnalyticsRoutes } = require('./analytics');
+const { createCsvRoutes } = require('./csv');
+
+function createApiRouter({ db, sseService }) {
+  const router = express.Router();
+  const eventController = createEventController({ db, sseService });
+
+  router.get('/health', eventController.health);
+  router.get('/events', eventController.stream);
+
+  router.use('/transactions', createTransactionRoutes({ db, sseService }));
+  router.use('/wallets', createWalletRoutes({ db, sseService }));
+  router.use('/categories', createCategoryRoutes({ db, sseService }));
+  router.use('/budgets', createBudgetRoutes({ db, sseService }));
+  router.use('/recurring', createRecurringRoutes({ db, sseService }));
+  router.use('/debts', createDebtRoutes({ db, sseService }));
+  router.use('/goals', createGoalRoutes({ db, sseService }));
+  router.use('/templates', createTemplateRoutes({ db, sseService }));
+  router.use('/', createAnalyticsRoutes({ db }));
+  router.use('/', createCsvRoutes({ db, sseService }));
+
+  return router;
+}
+
+module.exports = { createApiRouter };

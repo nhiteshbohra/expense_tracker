@@ -1,0 +1,152 @@
+'use strict';
+
+const WALLET_BALANCE_CTE = `
+  WITH txn_agg AS (
+    SELECT wallet AS wallet_name,
+           SUM(CASE WHEN type = 'Income' THEN amount ELSE 0 END) AS total_income,
+           SUM(CASE WHEN type = 'Expense' THEN amount ELSE 0 END) AS total_expense,
+           SUM(CASE WHEN type = 'Transfer' THEN amount ELSE 0 END) AS transfer_out,
+           0.0 AS transfer_in
+    FROM transactions
+    GROUP BY wallet
+    UNION ALL
+    SELECT transfer_wallet AS wallet_name,
+           0.0 AS total_income,
+           0.0 AS total_expense,
+           0.0 AS transfer_out,
+           SUM(amount) AS transfer_in
+    FROM transactions
+    WHERE type = 'Transfer' AND transfer_wallet IS NOT NULL
+    GROUP BY transfer_wallet
+  ),
+  wallet_sums AS (
+    SELECT wallet_name,
+           SUM(total_income) AS total_income,
+           SUM(total_expense) AS total_expense,
+           SUM(transfer_out) AS transfer_out,
+           SUM(transfer_in) AS transfer_in
+    FROM txn_agg
+    GROUP BY wallet_name
+  )
+`;
+
+function createWalletModel(db) {
+  function findById(id) {
+    return db.prepare('SELECT * FROM wallets WHERE id = ?').get(id) || null;
+  }
+
+  function findByName(name) {
+    return db.prepare('SELECT * FROM wallets WHERE name = ?').get(name) || null;
+  }
+
+  function findAllWithBalances() {
+    return db
+      .prepare(
+        `${WALLET_BALANCE_CTE}
+         SELECT w.*,
+                ROUND(COALESCE(ws.total_income, 0), 2) AS total_income,
+                ROUND(COALESCE(ws.total_expense, 0), 2) AS total_expense,
+                ROUND(
+                  w.initial_balance
+                  + COALESCE(ws.total_income, 0)
+                  - COALESCE(ws.total_expense, 0)
+                  - COALESCE(ws.transfer_out, 0)
+                  + COALESCE(ws.transfer_in, 0),
+                  2
+                ) AS current_balance
+         FROM wallets w
+         LEFT JOIN wallet_sums ws ON ws.wallet_name = w.name
+         ORDER BY w.id ASC`
+      )
+      .all();
+  }
+
+  function findByIdWithBalance(id) {
+    return (
+      db
+        .prepare(
+          `${WALLET_BALANCE_CTE}
+           SELECT w.*,
+                  ROUND(COALESCE(ws.total_income, 0), 2) AS total_income,
+                  ROUND(COALESCE(ws.total_expense, 0), 2) AS total_expense,
+                  ROUND(
+                    w.initial_balance
+                    + COALESCE(ws.total_income, 0)
+                    - COALESCE(ws.total_expense, 0)
+                    - COALESCE(ws.transfer_out, 0)
+                    + COALESCE(ws.transfer_in, 0),
+                    2
+                  ) AS current_balance
+           FROM wallets w
+           LEFT JOIN wallet_sums ws ON ws.wallet_name = w.name
+           WHERE w.id = ?`
+        )
+        .get(id) || null
+    );
+  }
+
+  function create({ name, color, icon, initial_balance, exclude_from_total }) {
+    const info = db
+      .prepare(
+        `INSERT INTO wallets (name, color, icon, initial_balance, exclude_from_total)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(
+        name,
+        color || '#8b5cf6',
+        icon || 'wallet',
+        initial_balance !== undefined ? initial_balance : 0.0,
+        exclude_from_total ? 1 : 0
+      );
+    return findByIdWithBalance(info.lastInsertRowid);
+  }
+
+  function createIfNotExists({ name, color, icon, initial_balance, exclude_from_total }) {
+    db.prepare(
+      `INSERT OR IGNORE INTO wallets (name, color, icon, initial_balance, exclude_from_total)
+       VALUES (?, ?, ?, ?, ?)`
+    ).run(
+      name,
+      color || '#8b5cf6',
+      icon || 'wallet',
+      initial_balance !== undefined ? initial_balance : 0.0,
+      exclude_from_total ? 1 : 0
+    );
+    return findByName(name);
+  }
+
+  function update(id, { name, color, icon, initial_balance, exclude_from_total }) {
+    const info = db
+      .prepare(
+        `UPDATE wallets
+         SET name = ?, color = ?, icon = ?, initial_balance = ?, exclude_from_total = ?
+         WHERE id = ?`
+      )
+      .run(name, color, icon, initial_balance, exclude_from_total ? 1 : 0, id);
+    if (info.changes === 0) return null;
+    return findByIdWithBalance(id);
+  }
+
+  function remove(id) {
+    const info = db.prepare('DELETE FROM wallets WHERE id = ?').run(id);
+    return info.changes > 0;
+  }
+
+  function countAll() {
+    return db.prepare('SELECT COUNT(*) AS count FROM wallets').get().count;
+  }
+
+  return {
+    findById,
+    findByName,
+    findAllWithBalances,
+    findByIdWithBalance,
+    create,
+    createIfNotExists,
+    update,
+    remove,
+    countAll
+  };
+}
+
+module.exports = { createWalletModel };

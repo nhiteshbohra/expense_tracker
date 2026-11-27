@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Money Manager &mdash; Expense Tracker</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="description" content="Cross-platform expense tracker with offline auto-sync, wallets, budgets, and goals." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+  <div class="app-shell">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <div class="brand-mark">₹</div>
+          <div>
+            <div class="brand-title">Money Manager</div>
+            <div class="brand-sub">Personal Finance</div>
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-block" id="btn-sidebar-add">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          New Entry
+        </button>
+
+        <nav class="nav-tabs">
+          <button class="nav-tab active" data-view="dashboard">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            Overview
+          </button>
+          <button class="nav-tab" data-view="transactions">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            Ledger
+            <span class="nav-badge" id="total-count">0</span>
+          </button>
+          <button class="nav-tab" data-view="wallets">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>
+            Wallets
+          </button>
+          <button class="nav-tab" data-view="budgets-goals">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+            Budgets &amp; Goals
+          </button>
+          <button class="nav-tab" data-view="debts-recurring">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Debts &amp; Recurring
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <input type="file" id="csv-import-file" accept=".csv" style="display:none;" />
+        <button class="btn btn-secondary btn-sm btn-block" id="btn-import-csv">Import CSV</button>
+        <button class="btn btn-secondary btn-sm btn-block" id="btn-export-csv">Export CSV</button>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="mobile-brand">Money Manager</span>
+          <span class="topbar-title" id="topbar-view-title">Overview</span>
+        </div>
+        <div class="topbar-right">
+          <button class="sync-pill online" id="btn-sync-pill" title="Click to sync pending offline entries">
+            <span class="sync-dot"></span>
+            <span id="sync-status">Live Synced</span>
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btn-theme-toggle" title="Toggle light/dark mode">Theme</button>
+        </div>
+      </header>
+
+      <main class="container">
+        <!-- Quick 1-Tap Presets -->
+        <div class="quick-chips-wrapper">
+          <div class="quick-chips-header">
+            <span>Quick Log Presets</span>
+            <button class="btn-icon-sm" id="btn-manage-tpl" style="color:var(--accent); font-weight:600;">+ Add Preset</button>
+          </div>
+          <div class="quick-chips" id="quick-chips-container"></div>
+        </div>
+
+        <!-- VIEW 1: DASHBOARD -->
+        <section id="view-dashboard" class="view-panel">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-label">Net Balance</div>
+              <div class="stat-val tabular" id="stat-net">₹0.00</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Total Income</div>
+              <div class="stat-val income tabular" id="stat-income">+₹0.00</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Total Expenses</div>
+              <div class="stat-val expense tabular" id="stat-expense">-₹0.00</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Accounts &amp; Wallets</div>
+              <button class="btn btn-secondary btn-sm" id="btn-open-transfer">Transfer Funds</button>
+            </div>
+            <div class="wallets-grid" id="dashboard-wallets"></div>
+          </div>
+
+          <div class="charts-grid">
+            <div class="panel" style="margin-bottom:0;">
+              <div class="panel-title" style="margin-bottom:14px;">Spending by Category</div>
+              <div class="chart-box"><canvas id="categoryChart"></canvas></div>
+            </div>
+            <div class="panel" style="margin-bottom:0;">
+              <div class="panel-title" style="margin-bottom:14px;">Monthly Cashflow</div>
+              <div class="chart-box"><canvas id="trendChart"></canvas></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Recent Activity</div>
+              <button class="btn btn-secondary btn-sm" id="btn-view-all-txns">View All</button>
+            </div>
+            <div class="txn-list" id="recent-txn-list"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: TRANSACTIONS -->
+        <section id="view-transactions" class="view-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Transaction Ledger</div>
+              <button class="btn btn-primary btn-sm" id="btn-add-txn">+ New Entry</button>
+            </div>
+            <div class="filter-bar">
+              <input type="text" id="search-input" class="input-field" placeholder="Search memo or category..." />
+              <select id="filter-type" class="select-field">
+                <option value="">All Types</option>
+                <option value="Expense">Expense</option>
+                <option value="Income">Income</option>
+                <option value="Transfer">Transfer</option>
+              </select>
+              <select id="filter-wallet" class="select-field"><option value="">All Wallets</option></select>
+              <select id="filter-cat" class="select-field"><option value="">All Categories</option></select>
+              <input type="date" id="filter-from" class="input-field" title="From date" />
+              <input type="date" id="filter-to" class="input-field" title="To date" />
+              <button class="btn btn-secondary btn-sm" id="btn-clear-filters">Reset</button>
+            </div>
+            <div class="txn-list" id="all-txn-list"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: WALLETS -->
+        <section id="view-wallets" class="view-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Wallet Management</div>
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-secondary btn-sm" id="btn-add-wallet">+ Add Wallet</button>
+                <button class="btn btn-primary btn-sm" id="btn-tab-transfer">Transfer Funds</button>
+              </div>
+            </div>
+            <div class="wallets-grid" id="full-wallets-grid"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: BUDGETS & GOALS -->
+        <section id="view-budgets-goals" class="view-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Monthly Category Budgets</div>
+              <button class="btn btn-primary btn-sm" id="btn-add-budget">+ Set Budget</button>
+            </div>
+            <div class="budget-grid" id="budgets-container"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Savings Goals</div>
+              <button class="btn btn-primary btn-sm" id="btn-add-goal">+ New Goal</button>
+            </div>
+            <div class="goals-grid" id="goals-container"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: DEBTS & RECURRING -->
+        <section id="view-debts-recurring" class="view-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Debts &amp; Loans</div>
+              <button class="btn btn-primary btn-sm" id="btn-add-debt">+ Add Record</button>
+            </div>
+            <div class="debts-list" id="debts-container"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Recurring Schedules</div>
+              <button class="btn btn-primary btn-sm" id="btn-add-recurring">+ Add Schedule</button>
+            </div>
+            <div class="txn-list" id="recurring-container"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Nav -->
+  <nav class="mobile-bottom-nav">
+    <button class="nav-btn active" data-view="dashboard">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      <span>Overview</span>
+    </button>
+    <button class="nav-btn" data-view="transactions">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+      <span>Ledger</span>
+    </button>
+    <button class="fab-add" id="fab-add-btn" aria-label="New Transaction">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    </button>
+    <button class="nav-btn" data-view="budgets-goals">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+      <span>Budgets</span>
+    </button>
+    <button class="nav-btn" data-view="debts-recurring">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+      <span>Debts</span>
+    </button>
+  </nav>
+
+  <!-- MODAL: TRANSACTION WITH IN-APP CALCULATOR -->
+  <div class="modal-overlay" id="modal-txn">
+    <div class="modal-box">
+      <div class="modal-title">
+        <span id="modal-txn-heading">Log Transaction</span>
+        <button class="modal-close" data-close="modal-txn">&times;</button>
+      </div>
+      <div class="segmented-control">
+        <button type="button" class="segment-btn active Expense" data-type="Expense">Expense</button>
+        <button type="button" class="segment-btn Income" data-type="Income">Income</button>
+        <button type="button" class="segment-btn Transfer" data-type="Transfer">Transfer</button>
+      </div>
+      <div class="calc-container">
+        <label class="field-label">Amount (₹)</label>
+        <input type="text" id="calc-input" class="calc-display" placeholder="0.00" />
+        <div class="calc-pad">
+          <button type="button" class="calc-btn" data-calc="7">7</button>
+          <button type="button" class="calc-btn" data-calc="8">8</button>
+          <button type="button" class="calc-btn" data-calc="9">9</button>
+          <button type="button" class="calc-btn op" data-calc="/">÷</button>
+          <button type="button" class="calc-btn" data-calc="4">4</button>
+          <button type="button" class="calc-btn" data-calc="5">5</button>
+          <button type="button" class="calc-btn" data-calc="6">6</button>
+          <button type="button" class="calc-btn op" data-calc="*">&times;</button>
+          <button type="button" class="calc-btn" data-calc="1">1</button>
+          <button type="button" class="calc-btn" data-calc="2">2</button>
+          <button type="button" class="calc-btn" data-calc="3">3</button>
+          <button type="button" class="calc-btn op" data-calc="-">-</button>
+          <button type="button" class="calc-btn" data-calc="C">C</button>
+          <button type="button" class="calc-btn" data-calc="0">0</button>
+          <button type="button" class="calc-btn" data-calc=".">.</button>
+          <button type="button" class="calc-btn op" data-calc="+">+</button>
+          <button type="button" class="calc-btn" data-calc="⌫" style="grid-column: span 2;">⌫</button>
+          <button type="button" class="calc-btn eq" data-calc="=" style="grid-column: span 2;">=</button>
+        </div>
+      </div>
+      <div class="form-stack">
+        <div id="field-category-wrapper">
+          <label class="field-label">Category</label>
+          <select id="txn-category" class="select-field"></select>
+        </div>
+        <div class="form-row">
+          <div>
+            <label class="field-label" id="label-wallet">Wallet</label>
+            <select id="txn-wallet" class="select-field"></select>
+          </div>
+          <div id="field-transfer-target" style="display:none;">
+            <label class="field-label">To Wallet</label>
+            <select id="txn-transfer-wallet" class="select-field"></select>
+          </div>
+          <div>
+            <label class="field-label">Date &amp; Time</label>
+            <input type="datetime-local" id="txn-datetime" class="input-field" />
+          </div>
+        </div>
+        <div>
+          <label class="field-label">Memo / Description</label>
+          <input type="text" id="txn-memo" class="input-field" placeholder="e.g. dinner, grocery, train ticket..." />
+        </div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-txn">Save Transaction</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD WALLET -->
+  <div class="modal-overlay" id="modal-wallet">
+    <div class="modal-box">
+      <div class="modal-title"><span>Create Wallet</span><button class="modal-close" data-close="modal-wallet">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">Wallet Name</label><input type="text" id="wallet-name" class="input-field" placeholder="e.g. HDFC Bank, Paytm" /></div>
+        <div class="form-row">
+          <div><label class="field-label">Initial Balance (₹)</label><input type="number" id="wallet-initial" class="input-field" value="0" /></div>
+          <div><label class="field-label">Color</label><input type="color" id="wallet-color" class="input-field" value="#059669" style="height:38px; padding:4px;" /></div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-wallet">Create Wallet</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD BUDGET -->
+  <div class="modal-overlay" id="modal-budget">
+    <div class="modal-box">
+      <div class="modal-title"><span>Set Monthly Budget</span><button class="modal-close" data-close="modal-budget">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">Category</label><select id="budget-category" class="select-field"></select></div>
+        <div><label class="field-label">Monthly Limit (₹)</label><input type="number" id="budget-limit" class="input-field" placeholder="e.g. 5000" /></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-budget">Save Budget</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD GOAL -->
+  <div class="modal-overlay" id="modal-goal">
+    <div class="modal-box">
+      <div class="modal-title"><span>Create Savings Goal</span><button class="modal-close" data-close="modal-goal">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">Goal Name</label><input type="text" id="goal-name" class="input-field" placeholder="e.g. New Laptop, Trip" /></div>
+        <div class="form-row">
+          <div><label class="field-label">Target Amount (₹)</label><input type="number" id="goal-target" class="input-field" placeholder="50000" /></div>
+          <div><label class="field-label">Already Saved (₹)</label><input type="number" id="goal-saved" class="input-field" placeholder="0" /></div>
+        </div>
+        <div><label class="field-label">Target Date</label><input type="date" id="goal-date" class="input-field" /></div>
+        <div><label class="field-label">Cover Image URL (Optional)</label><input type="text" id="goal-image" class="input-field" placeholder="https://images.unsplash.com/..." /></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-goal">Create Goal</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD GOAL FUNDS -->
+  <div class="modal-overlay" id="modal-goal-funds">
+    <div class="modal-box">
+      <div class="modal-title"><span id="goal-funds-title">Add Savings</span><button class="modal-close" data-close="modal-goal-funds">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">Amount to Add (₹)</label><input type="number" id="goal-funds-amount" class="input-field" placeholder="1000" /></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-goal-funds">Add Funds</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD DEBT -->
+  <div class="modal-overlay" id="modal-debt">
+    <div class="modal-box">
+      <div class="modal-title"><span>Add Debt / Loan Record</span><button class="modal-close" data-close="modal-debt">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">Person Name</label><input type="text" id="debt-person" class="input-field" placeholder="e.g. Abhay, Rahul" /></div>
+        <div class="form-row">
+          <div><label class="field-label">Type</label><select id="debt-type" class="select-field"><option value="Lent">Lent (They owe me)</option><option value="Borrowed">Borrowed (I owe them)</option></select></div>
+          <div><label class="field-label">Amount (₹)</label><input type="number" id="debt-amount" class="input-field" placeholder="1000" /></div>
+        </div>
+        <div><label class="field-label">Due Date</label><input type="date" id="debt-date" class="input-field" /></div>
+        <div><label class="field-label">Notes</label><input type="text" id="debt-notes" class="input-field" placeholder="Optional memo..." /></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-debt">Save Record</button>
+    </div>
+  </div>
+
+  <!-- MODAL: DEBT PAYMENT -->
+  <div class="modal-overlay" id="modal-debt-pay">
+    <div class="modal-box">
+      <div class="modal-title"><span id="debt-pay-title">Record Payment</span><button class="modal-close" data-close="modal-debt-pay">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">Repayment Amount (₹)</label><input type="number" id="debt-pay-amount" class="input-field" placeholder="500" /></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-debt-pay">Save Payment</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD RECURRING -->
+  <div class="modal-overlay" id="modal-recurring">
+    <div class="modal-box">
+      <div class="modal-title"><span>Add Recurring Schedule</span><button class="modal-close" data-close="modal-recurring">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">Name</label><input type="text" id="rec-name" class="input-field" placeholder="e.g. Room Rent, Wi-Fi" /></div>
+        <div class="form-row">
+          <div><label class="field-label">Type</label><select id="rec-type" class="select-field"><option value="Expense">Expense</option><option value="Income">Income</option></select></div>
+          <div><label class="field-label">Amount (₹)</label><input type="number" id="rec-amount" class="input-field" placeholder="5000" /></div>
+        </div>
+        <div class="form-row">
+          <div><label class="field-label">Category</label><select id="rec-category" class="select-field"></select></div>
+          <div><label class="field-label">Wallet</label><select id="rec-wallet" class="select-field"></select></div>
+        </div>
+        <div class="form-row">
+          <div><label class="field-label">Frequency</label><select id="rec-frequency" class="select-field"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="daily">Daily</option><option value="yearly">Yearly</option></select></div>
+          <div><label class="field-label">Next Run Date</label><input type="date" id="rec-date" class="input-field" /></div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-recurring">Create Schedule</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD TEMPLATE -->
+  <div class="modal-overlay" id="modal-template">
+    <div class="modal-box">
+      <div class="modal-title"><span>Create 1-Tap Quick Preset</span><button class="modal-close" data-close="modal-template">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">Preset Name</label><input type="text" id="tpl-name" class="input-field" placeholder="e.g. Morning Coffee" /></div>
+        <div class="form-row">
+          <div><label class="field-label">Type</label><select id="tpl-type" class="select-field"><option value="Expense">Expense</option><option value="Income">Income</option></select></div>
+          <div><label class="field-label">Amount (₹)</label><input type="number" id="tpl-amount" class="input-field" placeholder="40" /></div>
+        </div>
+        <div class="form-row">
+          <div><label class="field-label">Category</label><select id="tpl-category" class="select-field"></select></div>
+          <div><label class="field-label">Wallet</label><select id="tpl-wallet" class="select-field"></select></div>
+        </div>
+        <div><label class="field-label">Memo</label><input type="text" id="tpl-memo" class="input-field" placeholder="Optional memo" /></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-template">Save Preset</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">
+    <span id="toast-icon"></span>
+    <span id="toast-msg">Action completed</span>
+  </div>
+
+  <script type="module" src="/assets/js/app.js"></script>
+</body>
+</html>

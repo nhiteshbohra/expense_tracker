@@ -1,0 +1,568 @@
+'use strict';
+
+import { state, escapeHtml, formatINR, formatDate, showToast } from './state.js';
+import { api, flushOfflineQueue, getPendingSyncCount, saveSnapshotCache, loadSnapshotCache } from './api.js';
+import { handleCalcPress } from './calculator.js';
+import { renderCharts } from './charts.js';
+import {
+  openModal,
+  closeModal,
+  openTxnModal,
+  openGoalFundsModal,
+  openDebtPayModal,
+  bindModalHandlers
+} from './modals.js';
+
+const VIEW_TITLES = {
+  dashboard: 'Overview',
+  transactions: 'Transaction Ledger',
+  wallets: 'Wallets & Transfers',
+  'budgets-goals': 'Budgets & Goals',
+  'debts-recurring': 'Debts & Recurring'
+};
+
+const SVG_ICONS = {
+  Expense: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>',
+  Income: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>',
+  Transfer: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+  Recurring: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>',
+  Edit: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
+  Trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
+};
+
+function updateSyncBadge() {
+  const pill = document.getElementById('btn-sync-pill');
+  const label = document.getElementById('sync-status');
+  if (!pill || !label) return;
+
+  const pending = getPendingSyncCount();
+  state.pendingSyncCount = pending;
+
+  if (!navigator.onLine) {
+    pill.className = 'sync-pill offline';
+    label.textContent = pending > 0 ? `Offline (${pending} queued)` : 'Offline Mode';
+  } else if (state.isSyncing) {
+    pill.className = 'sync-pill online';
+    label.textContent = 'Syncing...';
+  } else if (pending > 0) {
+    pill.className = 'sync-pill offline';
+    label.textContent = `Pending (${pending})`;
+  } else {
+    pill.className = 'sync-pill online';
+    label.textContent = 'Live Synced';
+  }
+}
+
+function switchView(viewName) {
+  state.currentView = viewName;
+  document.querySelectorAll('.view-panel').forEach((p) => {
+    p.style.display = 'none';
+  });
+  const target = document.getElementById(`view-${viewName}`);
+  if (target) target.style.display = 'block';
+
+  document.querySelectorAll('.nav-tab').forEach((t) => {
+    t.classList.toggle('active', t.dataset.view === viewName);
+  });
+  document.querySelectorAll('.nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.view === viewName);
+  });
+
+  const titleEl = document.getElementById('topbar-view-title');
+  if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || 'Overview';
+
+  if (viewName === 'dashboard') renderCharts();
+}
+
+function renderSummary() {
+  if (!state.summary) return;
+  document.getElementById('stat-net').textContent = formatINR(state.summary.netBalance);
+  document.getElementById('stat-income').textContent = '+' + formatINR(state.summary.totalIncome);
+  document.getElementById('stat-expense').textContent = '-' + formatINR(state.summary.totalExpense);
+}
+
+function renderWallets() {
+  const html = state.wallets
+    .map((w) => `
+      <div class="wallet-card">
+        <div class="wallet-top">
+          <span class="wallet-name">${escapeHtml(w.name)}</span>
+          <span class="wallet-dot" style="background:${escapeHtml(w.color || '#059669')};"></span>
+        </div>
+        <div class="wallet-balance">${formatINR(w.current_balance)}</div>
+        <div class="wallet-meta">
+          <span>+${formatINR(w.total_income)}</span>
+          <span>-${formatINR(w.total_expense)}</span>
+        </div>
+      </div>
+    `)
+    .join('');
+
+  document.getElementById('dashboard-wallets').innerHTML = html;
+  document.getElementById('full-wallets-grid').innerHTML = html;
+}
+
+function renderQuickChips() {
+  const container = document.getElementById('quick-chips-container');
+  if (state.templates.length === 0) {
+    container.innerHTML = '<span style="font-size:12.5px; color:var(--text-dim);">No quick presets yet.</span>';
+    return;
+  }
+  container.innerHTML = state.templates
+    .map((tpl) => `
+      <button class="quick-chip" data-tpl-id="${tpl.id}">
+        <span>${escapeHtml(tpl.name)}</span>
+        <span class="chip-price">₹${Number(tpl.amount)}</span>
+      </button>
+    `)
+    .join('');
+
+  container.querySelectorAll('.quick-chip').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const tpl = state.templates.find((t) => t.id === Number(btn.dataset.tplId));
+      if (!tpl) return;
+      try {
+        const res = await api.createTransaction({
+          date: new Date().toISOString(),
+          type: tpl.type,
+          category: tpl.category,
+          amount: tpl.amount,
+          wallet: tpl.wallet,
+          memo: tpl.memo || tpl.name
+        });
+        const label = tpl.name;
+        showToast(res && res._queued ? '⏳' : '✓', res && res._queued ? `Queued ${label} for sync` : `Logged ${label} (${formatINR(tpl.amount)})`);
+        await loadAllData();
+      } catch (err) {
+        showToast('!', err.message);
+      }
+    });
+  });
+}
+
+function renderTransactionList(txns) {
+  if (!txns || txns.length === 0) {
+    return '<div style="text-align:center; padding:28px; color:var(--text-dim); font-size:13px;">No transactions found.</div>';
+  }
+  return txns
+    .map((t) => {
+      const sign = t.type === 'Expense' ? '-' : t.type === 'Income' ? '+' : '';
+      const icon = SVG_ICONS[t.type] || SVG_ICONS.Expense;
+      const subText =
+        t.type === 'Transfer'
+          ? `${escapeHtml(t.wallet)} → ${escapeHtml(t.transfer_wallet || 'Target')}`
+          : `${escapeHtml(t.wallet)} · ${escapeHtml(t.category)}`;
+
+      return `
+        <div class="txn-item" data-txn-id="${t.id}">
+          <div class="txn-left">
+            <div class="txn-icon ${escapeHtml(t.type)}">${icon}</div>
+            <div class="txn-info">
+              <div class="txn-memo">${escapeHtml(t.memo || t.category || 'Transaction')}</div>
+              <div class="txn-meta">
+                <span class="txn-badge">${subText}</span>
+                <span>${formatDate(t.date)}</span>
+              </div>
+            </div>
+          </div>
+          <div class="txn-right">
+            <div class="txn-amount ${escapeHtml(t.type)}">${sign}${formatINR(t.amount)}</div>
+            <div class="txn-actions">
+              <button class="btn-icon-sm btn-edit-txn" title="Edit" data-id="${t.id}">${SVG_ICONS.Edit}</button>
+              <button class="btn-icon-sm btn-del-txn" title="Delete" data-id="${t.id}">${SVG_ICONS.Trash}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function bindTxnRowActions(container) {
+  container.querySelectorAll('.btn-edit-txn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const txn = state.transactions.find((t) => t.id === Number(btn.dataset.id));
+      if (txn) openTxnModal(txn.type, txn);
+    });
+  });
+  container.querySelectorAll('.btn-del-txn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await api.deleteTransaction(Number(btn.dataset.id));
+        showToast('✓', 'Transaction deleted');
+        await loadAllData();
+      } catch (err) {
+        showToast('!', err.message);
+      }
+    });
+  });
+}
+
+function renderTransactions() {
+  const recentEl = document.getElementById('recent-txn-list');
+  const allEl = document.getElementById('all-txn-list');
+  recentEl.innerHTML = renderTransactionList(state.transactions.slice(0, 6));
+  allEl.innerHTML = renderTransactionList(state.transactions);
+  bindTxnRowActions(recentEl);
+  bindTxnRowActions(allEl);
+}
+
+function renderBudgets() {
+  const container = document.getElementById('budgets-container');
+  if (state.budgets.length === 0) {
+    container.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No budgets set yet.</span>';
+    return;
+  }
+  container.innerHTML = state.budgets
+    .map((b) => {
+      const statusClass = b.percentage > 100 ? 'danger' : b.percentage > 80 ? 'warning' : '';
+      return `
+        <div class="budget-card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:14.5px; font-weight:700;">${escapeHtml(b.category)}</span>
+            <span class="tabular" style="font-size:12px; font-weight:700; color:${b.percentage > 100 ? 'var(--expense)' : 'var(--text-muted)'};">${b.percentage}%</span>
+          </div>
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill ${statusClass}" style="width:${Math.min(100, b.percentage)}%;"></div>
+          </div>
+          <div class="tabular" style="display:flex; justify-content:space-between; font-size:12px; color:var(--text-dim);">
+            <span>Spent: ${formatINR(b.spent)}</span>
+            <span>Limit: ${formatINR(b.monthly_limit)}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderGoals() {
+  const container = document.getElementById('goals-container');
+  if (state.goals.length === 0) {
+    container.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No savings goals yet.</span>';
+    return;
+  }
+  container.innerHTML = state.goals
+    .map((g) => `
+      <div class="goal-card">
+        ${g.image_url ? `<img src="${escapeHtml(g.image_url)}" class="goal-img" alt="${escapeHtml(g.name)}" />` : ''}
+        <div class="goal-body">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:14.5px; font-weight:700;">${escapeHtml(g.name)}</span>
+            <span class="tabular" style="font-size:12px; font-weight:700; color:var(--income);">${g.percentage}%</span>
+          </div>
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" style="width:${Math.min(100, g.percentage)}%;"></div>
+          </div>
+          <div class="tabular" style="display:flex; justify-content:space-between; font-size:12px; color:var(--text-dim);">
+            <span>Saved: ${formatINR(g.saved_amount)}</span>
+            <span>Target: ${formatINR(g.target_amount)}</span>
+          </div>
+          <button class="btn btn-secondary btn-sm btn-block btn-goal-funds" data-id="${g.id}" data-name="${escapeHtml(g.name)}">+ Add Savings</button>
+        </div>
+      </div>
+    `)
+    .join('');
+
+  container.querySelectorAll('.btn-goal-funds').forEach((btn) => {
+    btn.addEventListener('click', () => openGoalFundsModal(Number(btn.dataset.id), btn.dataset.name));
+  });
+}
+
+function renderDebts() {
+  const container = document.getElementById('debts-container');
+  if (state.debts.length === 0) {
+    container.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No loans or debts recorded.</span>';
+    return;
+  }
+  container.innerHTML = state.debts
+    .map((d) => {
+      const pending = Math.max(0, d.amount - d.paid_amount);
+      return `
+        <div class="debt-card">
+          <div class="debt-header">
+            <span class="debt-person">${escapeHtml(d.person)}</span>
+            <span class="debt-badge ${escapeHtml(d.type)}">${escapeHtml(d.type)}</span>
+          </div>
+          <div class="tabular" style="font-size:19px; font-weight:800;">${formatINR(pending)} <span style="font-size:12px; color:var(--text-dim); font-weight:500;">pending</span></div>
+          <div class="tabular" style="font-size:12px; color:var(--text-dim);">
+            <span>Total: ${formatINR(d.amount)} · Paid: ${formatINR(d.paid_amount)}</span>
+            ${d.due_date ? `<div>Due: ${escapeHtml(d.due_date)}</div>` : ''}
+          </div>
+          ${
+            d.status !== 'Settled'
+              ? `<button class="btn btn-secondary btn-sm btn-debt-pay" data-id="${d.id}" data-person="${escapeHtml(d.person)}">Record Payment</button>`
+              : '<span style="color:var(--income); font-weight:700; font-size:12.5px;">Settled</span>'
+          }
+        </div>
+      `;
+    })
+    .join('');
+
+  container.querySelectorAll('.btn-debt-pay').forEach((btn) => {
+    btn.addEventListener('click', () => openDebtPayModal(Number(btn.dataset.id), btn.dataset.person));
+  });
+}
+
+function renderRecurring() {
+  const container = document.getElementById('recurring-container');
+  if (state.recurring.length === 0) {
+    container.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No recurring bills scheduled.</span>';
+    return;
+  }
+  container.innerHTML = state.recurring
+    .map((r) => `
+      <div class="txn-item">
+        <div class="txn-left">
+          <div class="txn-icon ${escapeHtml(r.type)}">${SVG_ICONS.Recurring}</div>
+          <div class="txn-info">
+            <div class="txn-memo">${escapeHtml(r.name)}</div>
+            <div class="txn-meta">
+              <span class="txn-badge">${escapeHtml(r.frequency)}</span>
+              <span>Next: ${escapeHtml(r.next_run_date)}</span>
+              <span>${escapeHtml(r.wallet)}</span>
+            </div>
+          </div>
+        </div>
+        <div class="txn-right">
+          <div class="txn-amount ${escapeHtml(r.type)}">${r.type === 'Expense' ? '-' : '+'}${formatINR(r.amount)}</div>
+          <button class="btn btn-primary btn-sm btn-exec-rec" data-id="${r.id}">Execute</button>
+        </div>
+      </div>
+    `)
+    .join('');
+
+  container.querySelectorAll('.btn-exec-rec').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await api.executeRecurring(Number(btn.dataset.id));
+        showToast('✓', 'Recurring transaction logged');
+        await loadAllData();
+      } catch (err) {
+        showToast('!', err.message);
+      }
+    });
+  });
+}
+
+function populateDropdowns() {
+  const walletOpts = state.wallets.map((w) => `<option value="${escapeHtml(w.name)}">${escapeHtml(w.name)}</option>`).join('');
+  ['txn-wallet', 'txn-transfer-wallet', 'rec-wallet', 'tpl-wallet'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = walletOpts;
+  });
+  document.getElementById('filter-wallet').innerHTML = '<option value="">All Wallets</option>' + walletOpts;
+
+  const catOpts = state.categories.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
+  ['txn-category', 'rec-category', 'tpl-category'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = catOpts;
+  });
+  const expCatOpts = state.categories
+    .filter((c) => c.type === 'Expense')
+    .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`)
+    .join('');
+  document.getElementById('budget-category').innerHTML = '<option value="Overall">Overall</option>' + expCatOpts;
+  document.getElementById('filter-cat').innerHTML = '<option value="">All Categories</option>' + catOpts;
+}
+
+function renderAllViews() {
+  renderSummary();
+  renderWallets();
+  renderQuickChips();
+  renderTransactions();
+  renderBudgets();
+  renderGoals();
+  renderDebts();
+  renderRecurring();
+  populateDropdowns();
+  updateSyncBadge();
+  if (state.currentView === 'dashboard') renderCharts();
+}
+
+async function applyFilters() {
+  try {
+    const res = await api.getTransactions({
+      search: document.getElementById('search-input').value.trim(),
+      type: document.getElementById('filter-type').value,
+      wallet: document.getElementById('filter-wallet').value,
+      category: document.getElementById('filter-cat').value,
+      from: document.getElementById('filter-from').value,
+      to: document.getElementById('filter-to').value,
+      limit: 200
+    });
+    state.transactions = res.transactions || [];
+    state.totalTransactions = res.total || state.transactions.length;
+    renderTransactions();
+  } catch (err) {
+    showToast('!', err.message);
+  }
+}
+
+async function syncAndLoad() {
+  if (navigator.onLine && getPendingSyncCount() > 0) {
+    state.isSyncing = true;
+    updateSyncBadge();
+    const { flushed } = await flushOfflineQueue();
+    state.isSyncing = false;
+    if (flushed > 0) {
+      showToast('✓', `Auto-synced ${flushed} offline ${flushed === 1 ? 'entry' : 'entries'}`);
+    }
+  }
+  await loadAllData();
+}
+
+async function loadAllData() {
+  try {
+    const [summary, txnRes, wallets, categories, budgets, goals, debts, recurring, templates] = await Promise.all([
+      api.getSummary(),
+      api.getTransactions({ limit: 200 }),
+      api.getWallets(),
+      api.getCategories(),
+      api.getBudgets(),
+      api.getGoals(),
+      api.getDebts(),
+      api.getRecurring(),
+      api.getTemplates()
+    ]);
+
+    state.summary = summary;
+    state.transactions = txnRes.transactions || [];
+    state.totalTransactions = txnRes.total || state.transactions.length;
+    document.getElementById('total-count').textContent = state.totalTransactions;
+    state.wallets = wallets;
+    state.categories = categories;
+    state.budgets = budgets;
+    state.goals = goals;
+    state.debts = debts;
+    state.recurring = recurring;
+    state.templates = templates;
+
+    saveSnapshotCache({
+      summary,
+      transactions: state.transactions,
+      totalTransactions: state.totalTransactions,
+      wallets,
+      categories,
+      budgets,
+      goals,
+      debts,
+      recurring,
+      templates
+    });
+
+    renderAllViews();
+  } catch (err) {
+    const cached = loadSnapshotCache();
+    if (cached) {
+      Object.assign(state, cached);
+      document.getElementById('total-count').textContent = state.totalTransactions || 0;
+      renderAllViews();
+    }
+    updateSyncBadge();
+  }
+}
+
+function connectSSE() {
+  const evtSource = new EventSource('/api/events');
+  evtSource.addEventListener('update', () => {
+    loadAllData();
+  });
+  evtSource.onopen = () => {
+    syncAndLoad();
+  };
+  evtSource.onerror = () => {
+    updateSyncBadge();
+  };
+}
+
+function initTheme() {
+  const saved = localStorage.getItem('mm_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-theme', saved);
+
+  document.getElementById('btn-theme-toggle').addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('mm_theme', next);
+    if (state.currentView === 'dashboard') renderCharts();
+  });
+}
+
+window.addEventListener('online', () => {
+  updateSyncBadge();
+  syncAndLoad();
+});
+window.addEventListener('offline', updateSyncBadge);
+
+window.addEventListener('DOMContentLoaded', () => {
+  initTheme();
+  bindModalHandlers(loadAllData);
+
+  document.querySelectorAll('.calc-btn').forEach((btn) => {
+    btn.addEventListener('click', () => handleCalcPress(btn.dataset.calc));
+  });
+
+  document.querySelectorAll('.modal-close').forEach((btn) => {
+    btn.addEventListener('click', () => closeModal(btn.dataset.close));
+  });
+
+  document.querySelectorAll('.nav-tab').forEach((tab) => {
+    tab.addEventListener('click', () => switchView(tab.dataset.view));
+  });
+  document.querySelectorAll('.nav-btn').forEach((btn) => {
+    if (btn.dataset.view) btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+  document.getElementById('btn-view-all-txns').addEventListener('click', () => switchView('transactions'));
+  document.getElementById('btn-sync-pill').addEventListener('click', () => syncAndLoad());
+
+  document.getElementById('btn-sidebar-add').addEventListener('click', () => openTxnModal('Expense'));
+  document.getElementById('btn-add-txn').addEventListener('click', () => openTxnModal('Expense'));
+  document.getElementById('fab-add-btn').addEventListener('click', () => openTxnModal('Expense'));
+  document.getElementById('btn-open-transfer').addEventListener('click', () => openTxnModal('Transfer'));
+  document.getElementById('btn-tab-transfer').addEventListener('click', () => openTxnModal('Transfer'));
+  document.getElementById('btn-add-wallet').addEventListener('click', () => openModal('modal-wallet'));
+  document.getElementById('btn-add-budget').addEventListener('click', () => openModal('modal-budget'));
+  document.getElementById('btn-add-goal').addEventListener('click', () => openModal('modal-goal'));
+  document.getElementById('btn-add-debt').addEventListener('click', () => openModal('modal-debt'));
+  document.getElementById('btn-add-recurring').addEventListener('click', () => openModal('modal-recurring'));
+  document.getElementById('btn-manage-tpl').addEventListener('click', () => openModal('modal-template'));
+
+  document.getElementById('btn-export-csv').addEventListener('click', () => {
+    window.location.href = '/api/export/csv';
+  });
+
+  const csvFileInput = document.getElementById('csv-import-file');
+  document.getElementById('btn-import-csv').addEventListener('click', () => csvFileInput.click());
+  csvFileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = await api.importCsv(text);
+      showToast('✓', `Imported ${res.imported} transactions`);
+      await loadAllData();
+    } catch (err) {
+      showToast('!', err.message);
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  ['search-input', 'filter-type', 'filter-wallet', 'filter-cat', 'filter-from', 'filter-to'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(id === 'search-input' ? 'input' : 'change', applyFilters);
+  });
+  document.getElementById('btn-clear-filters').addEventListener('click', () => {
+    ['search-input', 'filter-type', 'filter-wallet', 'filter-cat', 'filter-from', 'filter-to'].forEach((id) => {
+      document.getElementById(id).value = '';
+    });
+    applyFilters();
+  });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
+  syncAndLoad();
+  connectSSE();
+});
