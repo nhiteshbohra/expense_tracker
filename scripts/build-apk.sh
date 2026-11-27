@@ -42,8 +42,10 @@ cd android
 ./gradlew assembleDebug --no-daemon
 
 APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+DEST_PATH="../Hermes-Expense-Tracker.apk"
 if [[ -f "$APK_PATH" ]]; then
-  echo "✅ APK built successfully: $(pwd)/$APK_PATH"
+  cp -f "$APK_PATH" "$DEST_PATH"
+  echo "✅ APK built successfully: $(cd .. && pwd)/Hermes-Expense-Tracker.apk"
 else
   echo "❌ APK build failed."
   exit 1
