@@ -81,12 +81,19 @@ function switchView(viewName) {
 
 async function loadDevicesAndSyncView() {
   try {
-    const [self, devices, conflicts, backups] = await Promise.all([
+    const [self, devices, conflicts, backups, diag] = await Promise.all([
       api.getCurrentDevice(),
       api.listDevices(),
       api.listConflicts(),
-      api.listBackups()
+      api.listBackups(),
+      api.getDiagnostics().catch(() => null)
     ]);
+
+    const diagBox = document.getElementById('diagnostics-box');
+    if (diagBox && diag) {
+      const ifaces = (diag.local_interfaces || []).map((i) => `${escapeHtml(i.interface)}: ${escapeHtml(i.address)}`).join(', ') || 'None';
+      diagBox.innerHTML = `mDNS: <code>${escapeHtml(diag.mdns_service)}</code> (${escapeHtml(diag.multicast_address)}) · LAN: ${ifaces}<br/>${escapeHtml(diag.guidance)}`;
+    }
 
     const selfCard = document.getElementById('current-device-card');
     if (selfCard) {
@@ -703,6 +710,22 @@ window.addEventListener('DOMContentLoaded', () => {
       activePairingSessionId = null;
     }
     closeModal('modal-pairing');
+  });
+
+  document.getElementById('btn-join-qr').addEventListener('click', () => {
+    document.getElementById('join-qr-input').value = '';
+    openModal('modal-join-pairing');
+  });
+  document.getElementById('btn-confirm-join-qr').addEventListener('click', async () => {
+    try {
+      const qr = JSON.parse(document.getElementById('join-qr-input').value.trim());
+      await api.joinRemotePairing(qr, window.location.hostname, Number(window.location.port) || 3000);
+      showToast('✓', 'Joined pairing session! Approve on host device to finish.');
+      closeModal('modal-join-pairing');
+      loadDevicesAndSyncView();
+    } catch (err) {
+      showToast('!', err.message || 'Invalid QR payload');
+    }
   });
 
   document.getElementById('btn-confirm-rename-device').addEventListener('click', async () => {

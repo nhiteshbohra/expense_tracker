@@ -2,9 +2,9 @@
 
 ## 1. Executed Test Suites (`npm run test:all`)
 Executed on `node v26.13.1` with `node:test`:
-- **Total Suites**: 37
-- **Total Tests**: 180
-- **Passed**: 180
+- **Total Suites**: 38
+- **Total Tests**: 182
+- **Passed**: 182
 - **Failed**: 0
 
 ### Breakdown
@@ -13,6 +13,7 @@ Executed on `node v26.13.1` with `node:test`:
 | Unit & Controller Suite | `tests/unit/*.test.js` | 23 | Pass (23/23) |
 | Multi-Device Sync, Pairing, Conflict & Backup | `tests/sync/multiDeviceSync.test.js` | 4 | Pass (4/4) |
 | Security, Delete-vs-Edit, 4-Device Convergence & 1,000-Txn Scale | `tests/sync/securityAndScale.test.js` | 4 | Pass (4/4) |
+| Tags, Settings, Diagnostics, Sync Sessions, Join-Remote & Retention | `tests/sync/newFeaturesComplete.test.js` | 2 | Pass (2/2) |
 | End-to-End Core & Planning Tiers (T1–T4) | `tests/e2e/tier*.test.js` | 149 | Pass (149/149) |
 
 ---

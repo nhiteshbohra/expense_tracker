@@ -7,9 +7,10 @@ function createSyncRoutes({ db, sseService }) {
   const router = express.Router();
   const ctrl = createSyncController({ db, sseService });
 
-  // Device Management
+  // Device Management & Diagnostics
   router.get('/devices/self', ctrl.getCurrentDevice);
   router.put('/devices/self', ctrl.renameCurrentDevice);
+  router.get('/devices/diagnostics', ctrl.getDiagnostics);
   router.get('/devices', ctrl.listDevices);
   router.put('/devices/:id', ctrl.renameDevice);
   router.post('/devices/:id/revoke', ctrl.revokeDevice);
@@ -20,6 +21,7 @@ function createSyncRoutes({ db, sseService }) {
   // QR Pairing
   router.post('/pairing/create', ctrl.createPairing);
   router.post('/pairing/join', ctrl.joinPairing);
+  router.post('/pairing/join-remote', ctrl.joinRemotePairing);
   router.post('/pairing/:sessionId/approve', ctrl.approvePairing);
   router.post('/pairing/:sessionId/reject', ctrl.rejectPairing);
   router.post('/pairing/complete-scanner', ctrl.completeScannerPairing);
@@ -29,6 +31,7 @@ function createSyncRoutes({ db, sseService }) {
   router.post('/sync/pull', ctrl.pullOperations);
   router.post('/sync/push', ctrl.pushOperations);
   router.post('/sync/peer/:deviceId', ctrl.triggerSyncWithPeer);
+  router.get('/sync/sessions', ctrl.listSyncSessions);
 
   // Conflict Detection & Resolution
   router.get('/conflicts', ctrl.listConflicts);
@@ -39,6 +42,13 @@ function createSyncRoutes({ db, sseService }) {
   router.post('/backups', ctrl.createBackup);
   router.post('/backups/preview', ctrl.previewBackup);
   router.post('/backups/restore', ctrl.restoreBackup);
+
+  // Tags & User Settings
+  router.get('/tags', ctrl.listTags);
+  router.post('/tags', ctrl.createTag);
+  router.delete('/tags/:id', ctrl.deleteTag);
+  router.get('/settings', ctrl.getSettings);
+  router.put('/settings', ctrl.updateSettings);
 
   return router;
 }

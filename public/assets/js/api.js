@@ -249,10 +249,26 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ encrypted_data, passphrase })
     }),
-  restoreBackup: (encrypted_data, passphrase) =>
-    rawFetch('/api/backups/restore', {
+  getDiagnostics: () => rawFetch('/api/devices/diagnostics'),
+  joinRemotePairing: (qr_payload, my_host, my_port) =>
+    rawFetch('/api/pairing/join-remote', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ encrypted_data, passphrase })
+      body: JSON.stringify({ qr_payload, my_host, my_port })
+    }),
+  listSyncSessions: () => rawFetch('/api/sync/sessions'),
+  listTags: () => rawFetch('/api/tags'),
+  createTag: (name, color) =>
+    rawFetch('/api/tags', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, color })
+    }),
+  getSettings: () => rawFetch('/api/settings'),
+  updateSettings: (settings) =>
+    rawFetch('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings)
     })
 };

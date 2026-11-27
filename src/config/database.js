@@ -252,6 +252,44 @@ function createSchema(db) {
       version    INTEGER PRIMARY KEY,
       applied_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS tags (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      name       TEXT UNIQUE NOT NULL,
+      color      TEXT DEFAULT '#059669',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS transaction_tags (
+      transaction_id INTEGER NOT NULL,
+      tag_id         INTEGER NOT NULL,
+      PRIMARY KEY(transaction_id, tag_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS user_settings (
+      key        TEXT PRIMARY KEY,
+      value      TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_sessions (
+      session_id      TEXT PRIMARY KEY,
+      peer_device_id  TEXT NOT NULL,
+      started_at      TEXT NOT NULL,
+      ended_at        TEXT,
+      pulled_count    INTEGER NOT NULL DEFAULT 0,
+      pushed_count    INTEGER NOT NULL DEFAULT 0,
+      conflicts_count INTEGER NOT NULL DEFAULT 0,
+      status          TEXT NOT NULL CHECK(status IN ('Running', 'Success', 'Failed')),
+      error_message   TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS database_snapshots (
+      snapshot_id     TEXT PRIMARY KEY,
+      checksum        TEXT NOT NULL,
+      operation_count INTEGER NOT NULL DEFAULT 0,
+      created_at      TEXT NOT NULL
+    );
   `);
 }
 

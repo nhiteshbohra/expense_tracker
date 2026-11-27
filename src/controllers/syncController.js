@@ -166,6 +166,100 @@ function createSyncController({ db, sseService }) {
     res.json(result);
   });
 
+  // ── Network Diagnostics & Sync Sessions ───────────────────────────────────
+  const getDiagnostics = asyncHandler((req, res) => {
+    res.json(syncEngineService.getNetworkDiagnostics(db));
+  });
+
+  const listSyncSessions = asyncHandler((req, res) => {
+    res.json(db.prepare('SELECT * FROM sync_sessions ORDER BY started_at DESC LIMIT 50').all());
+  });
+
+  // ── Scanner-Initiated Join via QR Payload ─────────────────────────────────
+  const joinRemotePairing = asyncHandler(async (req, res) => {
+    const { qr_payload, my_host, my_port } = req.body || {};
+    if (!qr_payload || !qr_payload.host || !qr_payload.port) {
+      return res.status(400).json({ ok: false, error: 'Valid qr_payload with host and port required', code: 'INVALID_QR' });
+    }
+    const { generateEphemeralEcdh } = require('../services/cryptoService');
+    const identity = pairingService.getLocalIdentity(db);
+    const ecdh = generateEphemeralEcdh();
+
+    const targetUrl = `http://${qr_payload.host}:${qr_payload.port}/api/pairing/join`;
+    const joinRes = await fetch(targetUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: qr_payload.session_id,
+        pairing_token: qr_payload.pairing_token,
+        device_id: identity.device_id,
+        device_name: identity.device_name,
+        platform: identity.platform,
+        public_key: identity.public_key,
+        fingerprint: identity.fingerprint,
+        ephemeral_public_key: ecdh.publicKey,
+        host: my_host || '127.0.0.1',
+        port: my_port || 3000
+      })
+    });
+    const joinJson = await joinRes.json();
+    if (!joinRes.ok) {
+      return res.status(joinRes.status).json(joinJson);
+    }
+
+    const device = pairingService.completeScannerPairing(db, {
+      session_id: qr_payload.session_id,
+      qr_payload,
+      my_ephemeral_private_key: ecdh.privateKey
+    });
+    sseService.broadcast('pairing_completed', device);
+    res.status(201).json({ status: 'Paired', device, remote_session: joinJson });
+  });
+
+  // ── Tags & User Settings ──────────────────────────────────────────────────
+  const listTags = asyncHandler((req, res) => {
+    res.json(db.prepare('SELECT * FROM tags ORDER BY name ASC').all());
+  });
+
+  const createTag = asyncHandler((req, res) => {
+    const name = String((req.body && req.body.name) || '').trim();
+    const color = (req.body && req.body.color) || '#059669';
+    if (!name) return res.status(400).json({ ok: false, error: 'Tag name is required', code: 'VALIDATION_ERROR' });
+    const now = new Date().toISOString();
+    db.prepare('INSERT OR IGNORE INTO tags (name, color, created_at) VALUES (?, ?, ?)').run(name, color, now);
+    const tag = db.prepare('SELECT * FROM tags WHERE name = ?').get(name);
+    res.status(201).json(tag);
+  });
+
+  const deleteTag = asyncHandler((req, res) => {
+    db.prepare('DELETE FROM transaction_tags WHERE tag_id = ?').run(req.params.id);
+    db.prepare('DELETE FROM tags WHERE id = ?').run(req.params.id);
+    res.json({ ok: true });
+  });
+
+  const getSettings = asyncHandler((req, res) => {
+    const rows = db.prepare('SELECT key, value FROM user_settings').all();
+    const out = {};
+    for (const r of rows) out[r.key] = r.value;
+    res.json(out);
+  });
+
+  const updateSettings = asyncHandler((req, res) => {
+    const entries = Object.entries(req.body || {});
+    const now = new Date().toISOString();
+    const stmt = db.prepare(`
+      INSERT INTO user_settings (key, value, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    `);
+    for (const [k, v] of entries) {
+      stmt.run(String(k), String(v), now);
+    }
+    const rows = db.prepare('SELECT key, value FROM user_settings').all();
+    const out = {};
+    for (const r of rows) out[r.key] = r.value;
+    res.json(out);
+  });
+
   return {
     getCurrentDevice,
     renameCurrentDevice,
@@ -180,6 +274,7 @@ function createSyncController({ db, sseService }) {
     approvePairing,
     rejectPairing,
     completeScannerPairing,
+    joinRemotePairing,
     handshake,
     pullOperations,
     pushOperations,
@@ -189,7 +284,14 @@ function createSyncController({ db, sseService }) {
     listBackups,
     createBackup,
     previewBackup,
-    restoreBackup
+    restoreBackup,
+    getDiagnostics,
+    listSyncSessions,
+    listTags,
+    createTag,
+    deleteTag,
+    getSettings,
+    updateSettings
   };
 }
 

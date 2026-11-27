@@ -1,6 +1,7 @@
 'use strict';
 
-const { generateRandomToken, signSyncRequest, verifySyncSignature } = require('./cryptoService');
+const os = require('os');
+const { generateUuid, generateRandomToken, signSyncRequest, verifySyncSignature } = require('./cryptoService');
 const { getSyncVector, getMissingOperations, applyIncomingOperations } = require('./operationLogService');
 const { AppError } = require('../utils/errors');
 
@@ -110,64 +111,113 @@ async function syncWithPeer(db, peerDeviceId) {
   if (peer.status !== 'Paired') throw new AppError(`Cannot sync: device is ${peer.status}`, 403, 'DEVICE_NOT_ACTIVE');
   if (!peer.host || !peer.port) throw new AppError('Peer address unknown — waiting for discovery', 400, 'PEER_UNREACHABLE');
 
-  const localVector = getSyncVector(db);
+  const sessionId = generateUuid();
+  const startedAt = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO sync_sessions (session_id, peer_device_id, started_at, status)
+    VALUES (?, ?, ?, 'Running')
+  `).run(sessionId, peer.device_id, startedAt);
 
-  // 1. Handshake
-  const handshake = await sendPeerRequest(db, peer, '/api/sync/handshake', {
-    protocol_version: 1,
-    vector: localVector
-  });
+  try {
+    const localVector = getSyncVector(db);
 
-  // 2. Pull missing operations from peer (including transitive ops!)
-  let totalPulled = 0;
-  let totalConflicts = 0;
-  let pullMore = true;
-  let pullCursor = { ...localVector };
-
-  while (pullMore) {
-    const pullRes = await sendPeerRequest(db, peer, '/api/sync/pull', {
-      vector: pullCursor,
-      limit: 100
+    // 1. Handshake
+    const handshake = await sendPeerRequest(db, peer, '/api/sync/handshake', {
+      protocol_version: 1,
+      vector: localVector
     });
-    const ops = pullRes.operations || [];
-    if (ops.length === 0) break;
 
-    const outcome = applyIncomingOperations(db, peer.device_id, ops);
-    totalPulled += outcome.applied;
-    totalConflicts += outcome.conflictsCreated;
+    // 2. Pull missing operations from peer (including transitive ops!)
+    let totalPulled = 0;
+    let totalConflicts = 0;
+    let pullMore = true;
+    let pullCursor = { ...localVector };
 
-    for (const op of ops) {
-      pullCursor[op.origin_device_id] = Math.max(pullCursor[op.origin_device_id] || 0, op.origin_sequence);
+    while (pullMore) {
+      const pullRes = await sendPeerRequest(db, peer, '/api/sync/pull', {
+        vector: pullCursor,
+        limit: 100
+      });
+      const ops = pullRes.operations || [];
+      if (ops.length === 0) break;
+
+      const outcome = applyIncomingOperations(db, peer.device_id, ops);
+      totalPulled += outcome.applied;
+      totalConflicts += outcome.conflictsCreated;
+
+      for (const op of ops) {
+        pullCursor[op.origin_device_id] = Math.max(pullCursor[op.origin_device_id] || 0, op.origin_sequence);
+      }
+      pullMore = ops.length === 100;
     }
-    pullMore = ops.length === 100;
+
+    // 3. Push missing operations to peer (including transitive ops!)
+    const peerVector = handshake.vector || {};
+    const toPush = getMissingOperations(db, peerVector, 500);
+    let totalPushed = 0;
+    if (toPush.length > 0) {
+      const pushRes = await sendPeerRequest(db, peer, '/api/sync/push', {
+        operations: toPush
+      });
+      totalPushed = pushRes.applied || 0;
+      totalConflicts += pushRes.conflictsCreated || 0;
+    }
+
+    // 4. Acknowledge & update last_sync_at
+    const now = new Date().toISOString();
+    db.prepare('UPDATE devices SET last_sync_at = ?, last_seen_at = ? WHERE device_id = ?').run(now, now, peer.device_id);
+    db.prepare(`
+      UPDATE sync_sessions
+      SET ended_at = ?, pulled_count = ?, pushed_count = ?, conflicts_count = ?, status = 'Success'
+      WHERE session_id = ?
+    `).run(now, totalPulled, totalPushed, totalConflicts, sessionId);
+
+    return {
+      session_id: sessionId,
+      peer_device_id: peer.device_id,
+      pulled: totalPulled,
+      pushed: totalPushed,
+      conflicts_created: totalConflicts,
+      synced_at: now
+    };
+  } catch (err) {
+    db.prepare(`
+      UPDATE sync_sessions
+      SET ended_at = ?, status = 'Failed', error_message = ?
+      WHERE session_id = ?
+    `).run(new Date().toISOString(), err.message, sessionId);
+    throw err;
+  }
+}
+
+function getNetworkDiagnostics(db) {
+  const nets = os.networkInterfaces();
+  const interfaces = [];
+  for (const [name, addrs] of Object.entries(nets)) {
+    for (const addr of addrs || []) {
+      if (addr.family === 'IPv4' && !addr.internal) {
+        interfaces.push({ interface: name, address: addr.address, netmask: addr.netmask });
+      }
+    }
   }
 
-  // 3. Push missing operations to peer (including transitive ops!)
-  const peerVector = handshake.vector || {};
-  const toPush = getMissingOperations(db, peerVector, 500);
-  let totalPushed = 0;
-  if (toPush.length > 0) {
-    const pushRes = await sendPeerRequest(db, peer, '/api/sync/push', {
-      operations: toPush
-    });
-    totalPushed = pushRes.applied || 0;
-    totalConflicts += pushRes.conflictsCreated || 0;
-  }
-
-  // 4. Acknowledge & update last_sync_at
-  const now = new Date().toISOString();
-  db.prepare('UPDATE devices SET last_sync_at = ?, last_seen_at = ? WHERE device_id = ?').run(now, now, peer.device_id);
-
+  const peers = db.prepare('SELECT device_id, device_name, platform, host, port, status, last_seen_at, last_sync_at FROM devices').all();
   return {
-    peer_device_id: peer.device_id,
-    pulled: totalPulled,
-    pushed: totalPushed,
-    conflicts_created: totalConflicts,
-    synced_at: now
+    mdns_service: '_expensetracker._tcp.local',
+    multicast_address: '224.0.0.251:41234',
+    local_interfaces: interfaces,
+    paired_peers: peers.map((p) => ({
+      ...p,
+      reachable_address: p.host && p.port ? `${p.host}:${p.port}` : null
+    })),
+    guidance: interfaces.length === 0
+      ? 'No active LAN IPv4 interface detected. Connect both devices to the same Wi-Fi network.'
+      : 'Ensure router AP/client isolation is disabled and local firewall permits TCP port 3000 and UDP port 41234.'
   };
 }
 
 module.exports = {
   authenticatePeerRequest,
-  syncWithPeer
+  syncWithPeer,
+  getNetworkDiagnostics
 };
