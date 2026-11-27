@@ -1,0 +1,8 @@
+{
+  "appId": "com.ktwapps.expensetracker.local",
+  "appName": "Money Manager",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "http"
+  }
+}

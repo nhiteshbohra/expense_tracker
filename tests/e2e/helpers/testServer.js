@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 export const PROJECT_ROOT = path.resolve(import.meta.dirname, '../../..');
 export const APP_ENTRY_PATH = path.join(PROJECT_ROOT, 'src', 'app.js');
-export const DEFAULT_CSV_PATH = path.join(PROJECT_ROOT, 'CSV_2026_11_28_01_18_50.csv');
+export const DEFAULT_CSV_PATH = path.join(PROJECT_ROOT, 'tests', 'fixtures', 'seed.csv');
 export const PROD_DB_PATH = path.join(PROJECT_ROOT, 'expenses.db');
 
 function isPlainJsonBody(body) {

@@ -26,6 +26,8 @@ npm-debug.log*
 coverage/
 tmp/
 .tmp/
+backups/
+*.mmbak
 
 # System / Editor files
 .DS_Store

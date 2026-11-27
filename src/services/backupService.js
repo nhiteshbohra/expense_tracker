@@ -188,9 +188,41 @@ function listBackups(db) {
   return db.prepare('SELECT * FROM backup_history ORDER BY id DESC').all();
 }
 
+/**
+ * Run automatic daily backup if no backup exists for today, and prune beyond retentionCount.
+ */
+function runDailyAutoBackup(db, { backupDir, passphrase = 'local-auto-backup-key', retentionCount = 7 } = {}) {
+  const today = new Date().toISOString().slice(0, 10);
+  const existingToday = db
+    .prepare('SELECT id FROM backup_history WHERE substr(created_at, 1, 10) = ? LIMIT 1')
+    .get(today);
+
+  let created = null;
+  if (!existingToday) {
+    created = createEncryptedBackup(db, { passphrase, backupDir });
+  }
+
+  const all = listBackups(db);
+  if (all.length > retentionCount) {
+    const toRemove = all.slice(retentionCount);
+    const delStmt = db.prepare('DELETE FROM backup_history WHERE id = ?');
+    for (const row of toRemove) {
+      delStmt.run(row.id);
+      try {
+        if (row.file_path && fs.existsSync(row.file_path)) {
+          fs.unlinkSync(row.file_path);
+        }
+      } catch (_) {}
+    }
+  }
+
+  return { ran: Boolean(created), created };
+}
+
 module.exports = {
   createEncryptedBackup,
   previewEncryptedBackup,
   restoreEncryptedBackup,
-  listBackups
+  listBackups,
+  runDailyAutoBackup
 };

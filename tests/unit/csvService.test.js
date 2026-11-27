@@ -10,7 +10,7 @@ const { createCsvService, parseCsvRecords } = require('../../src/services/csvSer
 const { createTransactionModel } = require('../../src/models/transactionModel');
 const { createWalletModel } = require('../../src/models/walletModel');
 
-const CSV_PATH = path.resolve(__dirname, '../../CSV_2026_11_28_01_18_50.csv');
+const CSV_PATH = path.resolve(__dirname, '../fixtures/seed.csv');
 
 describe('csvService RFC-4180 & 411-row ground truth', () => {
   it('parses RFC-4180 quotes, escaped quotes, embedded commas, multiline memos, emojis, and empty fields', () => {

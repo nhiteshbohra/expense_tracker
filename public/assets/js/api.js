@@ -201,7 +201,20 @@ export const api = {
 
   // Devices, Pairing, Sync, Conflicts & Backups
   getCurrentDevice: () => rawFetch('/api/devices/self'),
+  renameCurrentDevice: (device_name) =>
+    rawFetch('/api/devices/self', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_name })
+    }),
   listDevices: () => rawFetch('/api/devices'),
+  renameDevice: (id, device_name) =>
+    rawFetch(`/api/devices/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_name })
+    }),
+  deleteDevice: (id) => rawFetch(`/api/devices/${id}`, { method: 'DELETE' }),
   createPairing: (payload = {}) =>
     rawFetch('/api/pairing/create', {
       method: 'POST',
@@ -210,6 +223,8 @@ export const api = {
     }),
   approvePairing: (sessionId) =>
     rawFetch(`/api/pairing/${sessionId}/approve`, { method: 'POST' }),
+  rejectPairing: (sessionId) =>
+    rawFetch(`/api/pairing/${sessionId}/reject`, { method: 'POST' }),
   revokeDevice: (id) => rawFetch(`/api/devices/${id}/revoke`, { method: 'POST' }),
   pauseDevice: (id) => rawFetch(`/api/devices/${id}/pause`, { method: 'POST' }),
   resumeDevice: (id) => rawFetch(`/api/devices/${id}/resume`, { method: 'POST' }),
@@ -227,5 +242,17 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ passphrase })
+    }),
+  previewBackup: (encrypted_data, passphrase) =>
+    rawFetch('/api/backups/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ encrypted_data, passphrase })
+    }),
+  restoreBackup: (encrypted_data, passphrase) =>
+    rawFetch('/api/backups/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ encrypted_data, passphrase })
     })
 };

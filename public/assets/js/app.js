@@ -41,16 +41,19 @@ function updateSyncBadge() {
 
   if (!navigator.onLine) {
     pill.className = 'sync-pill offline';
-    label.textContent = pending > 0 ? `Offline (${pending} queued)` : 'Offline Mode';
+    label.textContent = pending > 0 ? `Offline (${pending} pending)` : 'Offline';
   } else if (state.isSyncing) {
     pill.className = 'sync-pill online';
-    label.textContent = 'Syncing...';
+    label.textContent = 'Synchronizing...';
+  } else if (state.openConflictsCount > 0) {
+    pill.className = 'sync-pill offline';
+    label.textContent = `Conflict (${state.openConflictsCount})`;
   } else if (pending > 0) {
     pill.className = 'sync-pill offline';
-    label.textContent = `Pending (${pending})`;
+    label.textContent = `Pending Changes (${pending})`;
   } else {
     pill.className = 'sync-pill online';
-    label.textContent = 'Live Synced';
+    label.textContent = 'Synced';
   }
 }
 
@@ -92,8 +95,16 @@ async function loadDevicesAndSyncView() {
           <span class="wallet-name">${escapeHtml(self.device_name)} (${escapeHtml(self.platform)})</span>
           <span class="txn-badge">Fingerprint: ${escapeHtml(self.fingerprint)}</span>
         </div>
-        <div style="font-size:12px; color:var(--text-dim); font-family:monospace;">ID: ${escapeHtml(self.device_id)}</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <span style="font-size:12px; color:var(--text-dim); font-family:monospace;">ID: ${escapeHtml(self.device_id)}</span>
+          <button class="btn btn-secondary btn-sm" id="btn-rename-self">Rename</button>
+        </div>
       `;
+      document.getElementById('btn-rename-self').addEventListener('click', () => {
+        state.renameTarget = { kind: 'self' };
+        document.getElementById('rename-device-input').value = self.device_name || '';
+        openModal('modal-rename-device');
+      });
     }
 
     const devList = document.getElementById('paired-devices-list');
@@ -110,11 +121,12 @@ async function loadDevicesAndSyncView() {
               <div>${escapeHtml(d.platform)} · ${escapeHtml(d.fingerprint)}</div>
               <div>Last sync: ${d.last_sync_at ? formatDate(d.last_sync_at) : 'Never'}</div>
             </div>
-            <div style="display:flex; gap:6px; margin-top:6px;">
+            <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
               ${d.status === 'Paired' ? `<button class="btn btn-secondary btn-sm btn-dev-sync" data-id="${escapeHtml(d.device_id)}">Sync Now</button>` : ''}
+              <button class="btn btn-secondary btn-sm btn-dev-rename" data-id="${escapeHtml(d.device_id)}" data-name="${escapeHtml(d.device_name)}">Rename</button>
               ${d.status === 'Paired' ? `<button class="btn btn-secondary btn-sm btn-dev-pause" data-id="${escapeHtml(d.device_id)}">Pause</button>` : ''}
               ${d.status === 'Paused' ? `<button class="btn btn-secondary btn-sm btn-dev-resume" data-id="${escapeHtml(d.device_id)}">Resume</button>` : ''}
-              ${d.status !== 'Revoked' ? `<button class="btn btn-secondary btn-sm btn-dev-revoke" data-id="${escapeHtml(d.device_id)}" style="color:var(--expense);">Revoke</button>` : ''}
+              ${d.status !== 'Revoked' ? `<button class="btn btn-secondary btn-sm btn-dev-revoke" data-id="${escapeHtml(d.device_id)}" style="color:var(--expense);">Revoke</button>` : `<button class="btn btn-secondary btn-sm btn-dev-delete" data-id="${escapeHtml(d.device_id)}" style="color:var(--expense);">Remove</button>`}
             </div>
           </div>
         `).join('');
@@ -127,6 +139,11 @@ async function loadDevicesAndSyncView() {
           loadDevicesAndSyncView();
         } catch (err) { showToast('!', err.message); }
       }));
+      devList.querySelectorAll('.btn-dev-rename').forEach((b) => b.addEventListener('click', () => {
+        state.renameTarget = { kind: 'peer', id: b.dataset.id };
+        document.getElementById('rename-device-input').value = b.dataset.name || '';
+        openModal('modal-rename-device');
+      }));
       devList.querySelectorAll('.btn-dev-pause').forEach((b) => b.addEventListener('click', async () => {
         await api.pauseDevice(b.dataset.id);
         loadDevicesAndSyncView();
@@ -138,6 +155,11 @@ async function loadDevicesAndSyncView() {
       devList.querySelectorAll('.btn-dev-revoke').forEach((b) => b.addEventListener('click', async () => {
         await api.revokeDevice(b.dataset.id);
         showToast('✓', 'Device revoked');
+        loadDevicesAndSyncView();
+      }));
+      devList.querySelectorAll('.btn-dev-delete').forEach((b) => b.addEventListener('click', async () => {
+        await api.deleteDevice(b.dataset.id);
+        showToast('✓', 'Device removed');
         loadDevicesAndSyncView();
       }));
     }
@@ -525,7 +547,7 @@ async function syncAndLoad() {
 
 async function loadAllData() {
   try {
-    const [summary, txnRes, wallets, categories, budgets, goals, debts, recurring, templates] = await Promise.all([
+    const [summary, txnRes, wallets, categories, budgets, goals, debts, recurring, templates, openConflicts] = await Promise.all([
       api.getSummary(),
       api.getTransactions({ limit: 200 }),
       api.getWallets(),
@@ -534,8 +556,11 @@ async function loadAllData() {
       api.getGoals(),
       api.getDebts(),
       api.getRecurring(),
-      api.getTemplates()
+      api.getTemplates(),
+      api.listConflicts().catch(() => [])
     ]);
+
+    state.openConflictsCount = Array.isArray(openConflicts) ? openConflicts.length : 0;
 
     state.summary = summary;
     state.transactions = txnRes.transactions || [];
@@ -644,8 +669,18 @@ window.addEventListener('DOMContentLoaded', () => {
     try {
       const inv = await api.createPairing({ host: window.location.hostname, port: Number(window.location.port) || 3000 });
       activePairingSessionId = inv.session_id;
+      const jsonStr = JSON.stringify(inv.qr_payload);
       document.getElementById('pairing-qr-json').value = JSON.stringify(inv.qr_payload, null, 2);
       document.getElementById('pairing-expires').textContent = formatDate(inv.expires_at);
+      const qrBox = document.getElementById('pairing-qr-box');
+      if (qrBox && typeof window.qrcode === 'function') {
+        const qr = window.qrcode(0, 'L');
+        qr.addData(jsonStr);
+        qr.make();
+        qrBox.innerHTML = qr.createSvgTag(3, 0);
+      } else if (qrBox) {
+        qrBox.innerHTML = '<span style="color:#0f172a; font-size:12px;">QR preview unavailable offline — share payload below.</span>';
+      }
       openModal('modal-pairing');
     } catch (err) {
       showToast('!', err.message);
@@ -657,6 +692,68 @@ window.addEventListener('DOMContentLoaded', () => {
       const res = await api.approvePairing(activePairingSessionId);
       showToast('✓', res.status === 'Completed' ? 'Device paired!' : 'Local approval recorded; waiting for peer');
       closeModal('modal-pairing');
+      loadDevicesAndSyncView();
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
+  document.getElementById('btn-reject-pairing').addEventListener('click', async () => {
+    if (activePairingSessionId) {
+      await api.rejectPairing(activePairingSessionId).catch(() => {});
+      activePairingSessionId = null;
+    }
+    closeModal('modal-pairing');
+  });
+
+  document.getElementById('btn-confirm-rename-device').addEventListener('click', async () => {
+    const newName = document.getElementById('rename-device-input').value.trim();
+    if (!newName || !state.renameTarget) return;
+    try {
+      if (state.renameTarget.kind === 'self') {
+        await api.renameCurrentDevice(newName);
+      } else {
+        await api.renameDevice(state.renameTarget.id, newName);
+      }
+      showToast('✓', 'Device renamed');
+      closeModal('modal-rename-device');
+      loadDevicesAndSyncView();
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
+
+  document.getElementById('btn-open-restore').addEventListener('click', () => {
+    document.getElementById('restore-preview-box').style.display = 'none';
+    document.getElementById('btn-confirm-restore').disabled = true;
+    openModal('modal-restore-backup');
+  });
+  document.getElementById('btn-preview-restore').addEventListener('click', async () => {
+    const file = document.getElementById('restore-file-input').files[0];
+    const pass = document.getElementById('restore-passphrase').value;
+    if (!file || !pass) {
+      showToast('!', 'Select a backup file and enter passphrase');
+      return;
+    }
+    try {
+      const content = await file.text();
+      const prev = await api.previewBackup(content, pass);
+      state.pendingRestoreContent = content;
+      const box = document.getElementById('restore-preview-box');
+      box.style.display = 'block';
+      box.innerHTML = `<strong>Verified Backup</strong> (${escapeHtml(formatDate(prev.exported_at))})<br/>Transactions: ${prev.counts.transactions} · Wallets: ${prev.counts.wallets} · Budgets: ${prev.counts.budgets}`;
+      document.getElementById('btn-confirm-restore').disabled = false;
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
+  document.getElementById('btn-confirm-restore').addEventListener('click', async () => {
+    const pass = document.getElementById('restore-passphrase').value;
+    if (!state.pendingRestoreContent || !pass) return;
+    try {
+      const res = await api.restoreBackup(state.pendingRestoreContent, pass);
+      showToast('✓', `Restored ${res.counts.transactions} transactions`);
+      closeModal('modal-restore-backup');
+      await loadAllData();
       loadDevicesAndSyncView();
     } catch (err) {
       showToast('!', err.message);

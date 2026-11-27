@@ -16,7 +16,7 @@ const { createGoalModel } = require('../../src/models/goalModel');
 const { createTemplateModel } = require('../../src/models/templateModel');
 
 const PROD_DB = path.resolve(__dirname, '../../expenses.db');
-const CSV_PATH = path.resolve(__dirname, '../../CSV_2026_11_28_01_18_50.csv');
+const CSV_PATH = path.resolve(__dirname, '../fixtures/seed.csv');
 
 describe('database migration & seedService', () => {
   it('idempotently seeds defaults and 417 CSV transactions, and respects seed=false', () => {

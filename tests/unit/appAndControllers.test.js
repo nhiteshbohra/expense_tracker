@@ -9,7 +9,7 @@ const http = require('http');
 
 const { createApp } = require('../../src/app');
 
-const CSV_PATH = path.resolve(__dirname, '../../CSV_2026_11_28_01_18_50.csv');
+const CSV_PATH = path.resolve(__dirname, '../fixtures/seed.csv');
 
 async function request(baseUrl, method, urlPath, { body, headers = {} } = {}) {
   const opts = { method, headers: { ...headers } };
