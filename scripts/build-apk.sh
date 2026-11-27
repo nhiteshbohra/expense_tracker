@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+echo "1. Syncing web assets from public/ into Capacitor android/..."
+npx cap sync android
+
+if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
+  if [[ -d "$HOME/Android/Sdk" ]]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  else
+    echo ""
+    echo "❌ ANDROID_HOME is not set and ~/Android/Sdk was not found."
+    echo "To compile the APK on this machine, install Android SDK Command-Line Tools:"
+    echo "  1. Download commandlinetools-linux from https://developer.android.com/studio#command-tools"
+    echo "  2. Extract to ~/Android/Sdk/cmdline-tools/latest"
+    echo "  3. Run: yes | ~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager --licenses"
+    echo "  4. Run: ~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager \"platform-tools\" \"platforms;android-35\" \"build-tools;35.0.0\""
+    echo "  5. Re-run: npm run build:apk"
+    exit 1
+  fi
+fi
+
+echo "2. Building Debug APK via Gradle..."
+cd android
+./gradlew assembleDebug
+
+APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+if [[ -f "$APK_PATH" ]]; then
+  echo "✅ APK built successfully: $(pwd)/$APK_PATH"
+else
+  echo "❌ APK build failed."
+  exit 1
+fi

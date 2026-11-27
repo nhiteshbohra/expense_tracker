@@ -18,6 +18,38 @@ function createApiRouter({ db, sseService }) {
   const router = express.Router();
   const eventController = createEventController({ db, sseService });
 
+  router.get('/', (req, res) => {
+    res.json({
+      ok: true,
+      service: 'Money Manager Expense Tracker API',
+      endpoints: [
+        '/api/health',
+        '/api/events',
+        '/api/transactions',
+        '/api/wallets',
+        '/api/categories',
+        '/api/budgets',
+        '/api/recurring',
+        '/api/debts',
+        '/api/goals',
+        '/api/templates',
+        '/api/summary',
+        '/api/export/csv',
+        '/api/import/csv',
+        '/api/devices/self',
+        '/api/devices',
+        '/api/devices/diagnostics',
+        '/api/pairing/create',
+        '/api/pairing/join-remote',
+        '/api/sync/sessions',
+        '/api/conflicts',
+        '/api/backups',
+        '/api/tags',
+        '/api/settings'
+      ]
+    });
+  });
+
   router.get('/health', eventController.health);
   router.get('/events', eventController.stream);
 

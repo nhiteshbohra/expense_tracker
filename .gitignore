@@ -29,6 +29,12 @@ tmp/
 backups/
 *.mmbak
 
+# Android / Capacitor build artifacts
+android/app/build/
+android/.gradle/
+android/local.properties
+android/build/
+
 # System / Editor files
 .DS_Store
 Thumbs.db
