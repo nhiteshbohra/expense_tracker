@@ -28,10 +28,11 @@ function createBudgetModel(db) {
     const rows = db
       .prepare(
         `SELECT b.*,
-                ROUND(COALESCE(SUM(t.amount), 0), 2) AS spent
+                ROUND(COALESCE(SUM(COALESCE(t.amount_paise, CAST(ROUND(t.amount * 100) AS INTEGER))), 0) / 100.0, 2) AS spent
          FROM budgets b
          LEFT JOIN transactions t
            ON t.type = 'Expense'
+          AND t.deleted_at IS NULL
           AND t.date >= ?
           AND t.date < ?
           AND (b.category = 'Overall' OR t.category = b.category)

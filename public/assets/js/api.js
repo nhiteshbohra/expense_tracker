@@ -197,5 +197,35 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'text/csv' },
       body: csvText
+    }),
+
+  // Devices, Pairing, Sync, Conflicts & Backups
+  getCurrentDevice: () => rawFetch('/api/devices/self'),
+  listDevices: () => rawFetch('/api/devices'),
+  createPairing: (payload = {}) =>
+    rawFetch('/api/pairing/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  approvePairing: (sessionId) =>
+    rawFetch(`/api/pairing/${sessionId}/approve`, { method: 'POST' }),
+  revokeDevice: (id) => rawFetch(`/api/devices/${id}/revoke`, { method: 'POST' }),
+  pauseDevice: (id) => rawFetch(`/api/devices/${id}/pause`, { method: 'POST' }),
+  resumeDevice: (id) => rawFetch(`/api/devices/${id}/resume`, { method: 'POST' }),
+  syncPeer: (id) => rawFetch(`/api/sync/peer/${id}`, { method: 'POST' }),
+  listConflicts: () => rawFetch('/api/conflicts?status=Open'),
+  resolveConflict: (id, payload) =>
+    rawFetch(`/api/conflicts/${id}/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }),
+  listBackups: () => rawFetch('/api/backups'),
+  createBackup: (passphrase) =>
+    rawFetch('/api/backups', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passphrase })
     })
 };

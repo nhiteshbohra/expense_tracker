@@ -3,28 +3,29 @@
 const WALLET_BALANCE_CTE = `
   WITH txn_agg AS (
     SELECT wallet AS wallet_name,
-           SUM(CASE WHEN type = 'Income' THEN amount ELSE 0 END) AS total_income,
-           SUM(CASE WHEN type = 'Expense' THEN amount ELSE 0 END) AS total_expense,
-           SUM(CASE WHEN type = 'Transfer' THEN amount ELSE 0 END) AS transfer_out,
-           0.0 AS transfer_in
+           SUM(CASE WHEN type = 'Income' THEN COALESCE(amount_paise, CAST(ROUND(amount * 100) AS INTEGER)) ELSE 0 END) AS total_income_paise,
+           SUM(CASE WHEN type = 'Expense' THEN COALESCE(amount_paise, CAST(ROUND(amount * 100) AS INTEGER)) ELSE 0 END) AS total_expense_paise,
+           SUM(CASE WHEN type = 'Transfer' THEN COALESCE(amount_paise, CAST(ROUND(amount * 100) AS INTEGER)) ELSE 0 END) AS transfer_out_paise,
+           0 AS transfer_in_paise
     FROM transactions
+    WHERE deleted_at IS NULL
     GROUP BY wallet
     UNION ALL
     SELECT transfer_wallet AS wallet_name,
-           0.0 AS total_income,
-           0.0 AS total_expense,
-           0.0 AS transfer_out,
-           SUM(amount) AS transfer_in
+           0 AS total_income_paise,
+           0 AS total_expense_paise,
+           0 AS transfer_out_paise,
+           SUM(COALESCE(amount_paise, CAST(ROUND(amount * 100) AS INTEGER))) AS transfer_in_paise
     FROM transactions
-    WHERE type = 'Transfer' AND transfer_wallet IS NOT NULL
+    WHERE deleted_at IS NULL AND type = 'Transfer' AND transfer_wallet IS NOT NULL
     GROUP BY transfer_wallet
   ),
   wallet_sums AS (
     SELECT wallet_name,
-           SUM(total_income) AS total_income,
-           SUM(total_expense) AS total_expense,
-           SUM(transfer_out) AS transfer_out,
-           SUM(transfer_in) AS transfer_in
+           SUM(total_income_paise) / 100.0 AS total_income,
+           SUM(total_expense_paise) / 100.0 AS total_expense,
+           SUM(transfer_out_paise) / 100.0 AS transfer_out,
+           SUM(transfer_in_paise) / 100.0 AS transfer_in
     FROM txn_agg
     GROUP BY wallet_name
   )

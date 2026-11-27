@@ -54,6 +54,10 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             Debts &amp; Recurring
           </button>
+          <button class="nav-tab" data-view="devices">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            Devices &amp; Sync
+          </button>
         </nav>
       </div>
 
@@ -209,6 +213,39 @@
               <button class="btn btn-primary btn-sm" id="btn-add-recurring">+ Add Schedule</button>
             </div>
             <div class="txn-list" id="recurring-container"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 6: DEVICES, PAIRING, CONFLICTS & BACKUPS -->
+        <section id="view-devices" class="view-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Current Device Identity</div>
+              <button class="btn btn-primary btn-sm" id="btn-pair-new">Pair New Device</button>
+            </div>
+            <div id="current-device-card" class="wallet-card"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Paired Devices</div>
+            </div>
+            <div id="paired-devices-list" class="wallets-grid"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Sync Conflicts</div>
+            </div>
+            <div id="conflicts-list" class="txn-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Encrypted Backups</div>
+              <button class="btn btn-secondary btn-sm" id="btn-create-backup">Create Encrypted Backup</button>
+            </div>
+            <div id="backups-list" class="txn-list"></div>
           </div>
         </section>
       </main>
@@ -425,6 +462,35 @@
         <div><label class="field-label">Memo</label><input type="text" id="tpl-memo" class="input-field" placeholder="Optional memo" /></div>
       </div>
       <button type="button" class="btn btn-primary btn-block" id="btn-save-template">Save Preset</button>
+    </div>
+  </div>
+
+  <!-- MODAL: PAIR NEW DEVICE -->
+  <div class="modal-overlay" id="modal-pairing">
+    <div class="modal-box">
+      <div class="modal-title"><span>Pair New Device</span><button class="modal-close" data-close="modal-pairing">&times;</button></div>
+      <div class="form-stack">
+        <div>
+          <label class="field-label">Pairing Invitation Payload (QR / Code)</label>
+          <textarea id="pairing-qr-json" class="input-field" rows="6" readonly style="font-family:monospace; font-size:11.5px;"></textarea>
+        </div>
+        <div style="font-size:12px; color:var(--text-dim);">Expires at: <span id="pairing-expires">-</span></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-approve-pairing">Approve Pairing</button>
+    </div>
+  </div>
+
+  <!-- MODAL: CREATE ENCRYPTED BACKUP -->
+  <div class="modal-overlay" id="modal-backup">
+    <div class="modal-box">
+      <div class="modal-title"><span>Create Encrypted Backup</span><button class="modal-close" data-close="modal-backup">&times;</button></div>
+      <div class="form-stack">
+        <div>
+          <label class="field-label">Encryption Passphrase (min 4 chars)</label>
+          <input type="password" id="backup-passphrase" class="input-field" placeholder="Enter passphrase..." />
+        </div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-confirm-backup">Encrypt &amp; Save Backup</button>
     </div>
   </div>
 

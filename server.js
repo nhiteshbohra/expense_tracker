@@ -4,6 +4,8 @@ require('dotenv').config();
 const os = require('os');
 const path = require('path');
 const { createApp } = require('./src/app');
+const { createDiscoveryService } = require('./src/services/discoveryService');
+const { syncWithPeer } = require('./src/services/syncEngineService');
 
 function getLocalIp() {
   const nets = os.networkInterfaces();
@@ -36,6 +38,18 @@ function startServer({
     console.log(`📱 Phone (Wi-Fi): http://${localIp}:${activePort}`);
     console.log(`🌐 Public Tunnel: Run 'cloudflared tunnel --url http://localhost:${activePort}'`);
     console.log('============================================================\n');
+
+    if (process.env.ENABLE_DISCOVERY !== 'false') {
+      const discovery = createDiscoveryService({
+        db,
+        servicePort: activePort,
+        onPeerDiscovered: (peer) => {
+          syncWithPeer(db, peer.device_id).catch(() => {});
+        }
+      });
+      discovery.start();
+      server.once('close', () => discovery.stop());
+    }
   });
 
   let shuttingDown = false;

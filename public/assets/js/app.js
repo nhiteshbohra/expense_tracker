@@ -18,7 +18,8 @@ const VIEW_TITLES = {
   transactions: 'Transaction Ledger',
   wallets: 'Wallets & Transfers',
   'budgets-goals': 'Budgets & Goals',
-  'debts-recurring': 'Debts & Recurring'
+  'debts-recurring': 'Debts & Recurring',
+  devices: 'Devices & Sync'
 };
 
 const SVG_ICONS = {
@@ -72,6 +73,117 @@ function switchView(viewName) {
   if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || 'Overview';
 
   if (viewName === 'dashboard') renderCharts();
+  if (viewName === 'devices') loadDevicesAndSyncView();
+}
+
+async function loadDevicesAndSyncView() {
+  try {
+    const [self, devices, conflicts, backups] = await Promise.all([
+      api.getCurrentDevice(),
+      api.listDevices(),
+      api.listConflicts(),
+      api.listBackups()
+    ]);
+
+    const selfCard = document.getElementById('current-device-card');
+    if (selfCard) {
+      selfCard.innerHTML = `
+        <div class="wallet-top">
+          <span class="wallet-name">${escapeHtml(self.device_name)} (${escapeHtml(self.platform)})</span>
+          <span class="txn-badge">Fingerprint: ${escapeHtml(self.fingerprint)}</span>
+        </div>
+        <div style="font-size:12px; color:var(--text-dim); font-family:monospace;">ID: ${escapeHtml(self.device_id)}</div>
+      `;
+    }
+
+    const devList = document.getElementById('paired-devices-list');
+    if (devList) {
+      devList.innerHTML = devices.length === 0
+        ? '<span style="color:var(--text-dim); font-size:13px;">No paired devices yet. Click Pair New Device.</span>'
+        : devices.map((d) => `
+          <div class="wallet-card">
+            <div class="wallet-top">
+              <span class="wallet-name">${escapeHtml(d.device_name)}</span>
+              <span class="txn-badge">${escapeHtml(d.status)}</span>
+            </div>
+            <div style="font-size:12px; color:var(--text-dim);">
+              <div>${escapeHtml(d.platform)} · ${escapeHtml(d.fingerprint)}</div>
+              <div>Last sync: ${d.last_sync_at ? formatDate(d.last_sync_at) : 'Never'}</div>
+            </div>
+            <div style="display:flex; gap:6px; margin-top:6px;">
+              ${d.status === 'Paired' ? `<button class="btn btn-secondary btn-sm btn-dev-sync" data-id="${escapeHtml(d.device_id)}">Sync Now</button>` : ''}
+              ${d.status === 'Paired' ? `<button class="btn btn-secondary btn-sm btn-dev-pause" data-id="${escapeHtml(d.device_id)}">Pause</button>` : ''}
+              ${d.status === 'Paused' ? `<button class="btn btn-secondary btn-sm btn-dev-resume" data-id="${escapeHtml(d.device_id)}">Resume</button>` : ''}
+              ${d.status !== 'Revoked' ? `<button class="btn btn-secondary btn-sm btn-dev-revoke" data-id="${escapeHtml(d.device_id)}" style="color:var(--expense);">Revoke</button>` : ''}
+            </div>
+          </div>
+        `).join('');
+
+      devList.querySelectorAll('.btn-dev-sync').forEach((b) => b.addEventListener('click', async () => {
+        try {
+          const res = await api.syncPeer(b.dataset.id);
+          showToast('✓', `Synced (${res.pulled} pulled, ${res.pushed} pushed)`);
+          loadAllData();
+          loadDevicesAndSyncView();
+        } catch (err) { showToast('!', err.message); }
+      }));
+      devList.querySelectorAll('.btn-dev-pause').forEach((b) => b.addEventListener('click', async () => {
+        await api.pauseDevice(b.dataset.id);
+        loadDevicesAndSyncView();
+      }));
+      devList.querySelectorAll('.btn-dev-resume').forEach((b) => b.addEventListener('click', async () => {
+        await api.resumeDevice(b.dataset.id);
+        loadDevicesAndSyncView();
+      }));
+      devList.querySelectorAll('.btn-dev-revoke').forEach((b) => b.addEventListener('click', async () => {
+        await api.revokeDevice(b.dataset.id);
+        showToast('✓', 'Device revoked');
+        loadDevicesAndSyncView();
+      }));
+    }
+
+    const confList = document.getElementById('conflicts-list');
+    if (confList) {
+      confList.innerHTML = conflicts.length === 0
+        ? '<span style="color:var(--text-dim); font-size:13px;">No open sync conflicts.</span>'
+        : conflicts.map((c) => `
+          <div class="txn-item">
+            <div class="txn-info">
+              <div class="txn-memo">${escapeHtml(c.conflict_type)} on ${escapeHtml(c.field_name)}</div>
+              <div class="txn-meta">Local: ${escapeHtml(c.local_value)} | Remote: ${escapeHtml(c.remote_value)}</div>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-secondary btn-sm btn-conf-res" data-id="${escapeHtml(c.conflict_id)}" data-choice="local">Keep Local</button>
+              <button class="btn btn-primary btn-sm btn-conf-res" data-id="${escapeHtml(c.conflict_id)}" data-choice="remote">Keep Remote</button>
+            </div>
+          </div>
+        `).join('');
+
+      confList.querySelectorAll('.btn-conf-res').forEach((b) => b.addEventListener('click', async () => {
+        await api.resolveConflict(b.dataset.id, { choice: b.dataset.choice });
+        showToast('✓', 'Conflict resolved');
+        loadAllData();
+        loadDevicesAndSyncView();
+      }));
+    }
+
+    const bkpList = document.getElementById('backups-list');
+    if (bkpList) {
+      bkpList.innerHTML = backups.length === 0
+        ? '<span style="color:var(--text-dim); font-size:13px;">No backups created yet.</span>'
+        : backups.map((bk) => `
+          <div class="txn-item">
+            <div class="txn-info">
+              <div class="txn-memo">${escapeHtml(bk.file_path.split('/').pop())}</div>
+              <div class="txn-meta">${bk.record_count} records · ${formatDate(bk.created_at)}</div>
+            </div>
+            <span class="txn-badge">AES-256-GCM</span>
+          </div>
+        `).join('');
+    }
+  } catch (err) {
+    showToast('!', err.message);
+  }
 }
 
 function renderSummary() {
@@ -526,6 +638,47 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-add-debt').addEventListener('click', () => openModal('modal-debt'));
   document.getElementById('btn-add-recurring').addEventListener('click', () => openModal('modal-recurring'));
   document.getElementById('btn-manage-tpl').addEventListener('click', () => openModal('modal-template'));
+
+  let activePairingSessionId = null;
+  document.getElementById('btn-pair-new').addEventListener('click', async () => {
+    try {
+      const inv = await api.createPairing({ host: window.location.hostname, port: Number(window.location.port) || 3000 });
+      activePairingSessionId = inv.session_id;
+      document.getElementById('pairing-qr-json').value = JSON.stringify(inv.qr_payload, null, 2);
+      document.getElementById('pairing-expires').textContent = formatDate(inv.expires_at);
+      openModal('modal-pairing');
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
+  document.getElementById('btn-approve-pairing').addEventListener('click', async () => {
+    if (!activePairingSessionId) return;
+    try {
+      const res = await api.approvePairing(activePairingSessionId);
+      showToast('✓', res.status === 'Completed' ? 'Device paired!' : 'Local approval recorded; waiting for peer');
+      closeModal('modal-pairing');
+      loadDevicesAndSyncView();
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
+  document.getElementById('btn-create-backup').addEventListener('click', () => openModal('modal-backup'));
+  document.getElementById('btn-confirm-backup').addEventListener('click', async () => {
+    const pass = document.getElementById('backup-passphrase').value;
+    if (!pass || pass.length < 4) {
+      showToast('!', 'Passphrase must be at least 4 characters');
+      return;
+    }
+    try {
+      const res = await api.createBackup(pass);
+      showToast('✓', `Encrypted backup saved (${res.counts.transactions} txns)`);
+      document.getElementById('backup-passphrase').value = '';
+      closeModal('modal-backup');
+      loadDevicesAndSyncView();
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
 
   document.getElementById('btn-export-csv').addEventListener('click', () => {
     window.location.href = '/api/export/csv';

@@ -12,6 +12,7 @@ const { createGoalRoutes } = require('./goals');
 const { createTemplateRoutes } = require('./templates');
 const { createAnalyticsRoutes } = require('./analytics');
 const { createCsvRoutes } = require('./csv');
+const { createSyncRoutes } = require('./sync');
 
 function createApiRouter({ db, sseService }) {
   const router = express.Router();
@@ -30,6 +31,7 @@ function createApiRouter({ db, sseService }) {
   router.use('/templates', createTemplateRoutes({ db, sseService }));
   router.use('/', createAnalyticsRoutes({ db }));
   router.use('/', createCsvRoutes({ db, sseService }));
+  router.use('/', createSyncRoutes({ db, sseService }));
 
   return router;
 }
