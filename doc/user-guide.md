@@ -10,7 +10,7 @@ The server starts on port `3000` (binds to `0.0.0.0`) and automatically seeds yo
 ### Accessing on PC & Phone
 - **PC**: Open `http://localhost:3000` in Chrome/Edge/Brave. Click the **Install** icon in the address bar to run it as a standalone desktop app.
 - **Phone (Same Wi-Fi)**: Open `http://<your-pc-ip>:3000` (printed in the terminal on startup) and tap **Add to Home Screen** to install as a full-screen mobile PWA.
-- **Anywhere (Remote Access)**: Run `npm run tunnel` (`cloudflared tunnel --url http://localhost:3000`) to get a secure HTTPS URL usable over mobile data anywhere.
+- **Offline & Local Peer Sync**: Each device works independently offline. Pair devices once under **Devices & Sync**; whenever paired devices are on the same local Wi-Fi, they discover each other and synchronize automatically.
 
 ---
 

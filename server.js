@@ -36,7 +36,6 @@ function startServer({
     console.log('⚡ Money Manager PWA & API Server running:');
     console.log(`💻 PC Access:     http://localhost:${activePort}`);
     console.log(`📱 Phone (Wi-Fi): http://${localIp}:${activePort}`);
-    console.log(`🌐 Public Tunnel: Run 'cloudflared tunnel --url http://localhost:${activePort}'`);
     console.log('============================================================\n');
 
     if (process.env.ENABLE_DISCOVERY !== 'false') {

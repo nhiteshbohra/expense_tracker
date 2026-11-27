@@ -49,12 +49,8 @@ http://192.168.1.70:3000
 ```
 > **Tip (Add to Home Screen)**: Tap the browser menu (⋮ on Android or Share on iOS) and tap **"Add to Home Screen"**. It will install with a native app icon and run full-screen without any browser address bar!
 
-### 🌐 Access Anywhere in the World (Public Sync)
-If you want to log expenses on your phone when you are outside (on mobile data):
-```bash
-npm run tunnel
-```
-This uses the pre-installed `cloudflared` to create a free, private HTTPS link (e.g. `https://random-words.trycloudflare.com`) that you can bookmark on your phone!
+### 🔄 Offline-First & Automatic Local Wi-Fi Sync
+Each device maintains its own independent local SQLite database. Once you pair your PC and Phone via **Devices & Sync**, they discover each other automatically on local Wi-Fi and exchange changes in both directions with zero cloud infrastructure or recurring cost.
 
 ---
 

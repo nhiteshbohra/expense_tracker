@@ -10,7 +10,7 @@ Money Manager is a cross-platform Progressive Web App (PWA) backed by a modular 
 ```text
 expense-tracker/
 ├── server.js                  # HTTP server bootstrap, graceful shutdown, LAN IP display
-├── package.json               # Dependencies and scripts (start, dev, tunnel, test)
+├── package.json               # Dependencies and scripts (start, dev, test, test:all)
 ├── expenses.db                # SQLite database (WAL mode)
 ├── doc/                       # Project documentation
 │   ├── architecture.md
