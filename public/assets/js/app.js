@@ -89,6 +89,26 @@ function switchView(viewName) {
   if (viewName === 'devices') loadDevicesAndSyncView();
 }
 
+function openOptionPicker({ title, options, selected, onSelect }) {
+  const titleEl = document.getElementById('option-picker-title');
+  const listEl = document.getElementById('option-picker-list');
+  if (!listEl) return;
+  if (titleEl) titleEl.textContent = title;
+  listEl.innerHTML = options.map((opt) => `
+    <button type="button" class="settings-row cat-pick-row${opt.value === selected ? ' active' : ''}" data-opt-val="${escapeHtml(opt.value)}">
+      <span class="settings-row-title">${escapeHtml(opt.label)}</span>
+      ${opt.value === selected ? '<span class="cat-pick-check">✓</span>' : '<span class="settings-chevron">›</span>'}
+    </button>
+  `).join('');
+  listEl.querySelectorAll('[data-opt-val]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      closeModal('modal-option-picker');
+      await onSelect(btn.dataset.optVal);
+    });
+  });
+  openModal('modal-option-picker');
+}
+
 async function loadDevicesAndSyncView() {
   try {
     const [self, devices, conflicts, backups, diag, sessions] = await Promise.all([
@@ -1182,25 +1202,6 @@ window.addEventListener('DOMContentLoaded', () => {
     renderManageCategories(state.manageCatTab || 'Expense');
     openModal('modal-manage-categories');
   });
-  function openOptionPicker({ title, options, selected, onSelect }) {
-    const titleEl = document.getElementById('option-picker-title');
-    const listEl = document.getElementById('option-picker-list');
-    if (!listEl) return;
-    if (titleEl) titleEl.textContent = title;
-    listEl.innerHTML = options.map((opt) => `
-      <button type="button" class="settings-row cat-pick-row${opt.value === selected ? ' active' : ''}" data-opt-val="${escapeHtml(opt.value)}">
-        <span class="settings-row-title">${escapeHtml(opt.label)}</span>
-        ${opt.value === selected ? '<span class="cat-pick-check">✓</span>' : '<span class="settings-chevron">›</span>'}
-      </button>
-    `).join('');
-    listEl.querySelectorAll('[data-opt-val]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        closeModal('modal-option-picker');
-        await onSelect(btn.dataset.optVal);
-      });
-    });
-    openModal('modal-option-picker');
-  }
 
   document.getElementById('btn-settings-theme')?.addEventListener('click', () => {
     const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
