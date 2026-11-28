@@ -108,7 +108,12 @@ fn main() {
             let mut cmd = Command::new(node_bin);
             cmd.arg(&server_cjs)
                 .env("PORT", port.to_string())
-                .env("DB_PATH", db_path.to_string_lossy().to_string());
+                .env("DB_PATH", db_path.to_string_lossy().to_string())
+                .env("RUPEETRACK_PARENT_PID", std::process::id().to_string());
+
+            if let Ok(exe_path) = std::env::current_exe() {
+                cmd.env("RUPEETRACK_EXEC_PATH", exe_path.to_string_lossy().to_string());
+            }
 
             #[cfg(target_os = "windows")]
             cmd.creation_flags(0x08000000);

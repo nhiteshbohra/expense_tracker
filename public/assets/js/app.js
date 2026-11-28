@@ -1345,9 +1345,42 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  document.getElementById('btn-check-updates')?.addEventListener('click', async () => {
+  let updateInProgress = false;
+  function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');
-    if (sub) sub.textContent = 'Checking GitHub Releases...';
+    const sideLbl = document.getElementById('sidebar-update-label');
+    if (sub) sub.textContent = settingsText;
+    if (sideLbl) sideLbl.textContent = sidebarText || settingsText;
+  }
+
+  function setUpdateButtonsDisabled(disabled) {
+    const btnSettings = document.getElementById('btn-check-updates');
+    const btnSidebar = document.getElementById('btn-sidebar-update');
+    if (btnSettings) btnSettings.disabled = disabled;
+    if (btnSidebar) btnSidebar.disabled = disabled;
+  }
+
+  window.__onAndroidUpdateStatus = (status, message) => {
+    if (status === 'downloading') {
+      setUpdateStatus(message || 'Downloading update...', 'Downloading...');
+    } else if (status === 'installing') {
+      updateInProgress = false;
+      setUpdateButtonsDisabled(false);
+      setUpdateStatus(message || 'Opening installer...', 'Installing...');
+    } else if (status === 'error') {
+      updateInProgress = false;
+      setUpdateButtonsDisabled(false);
+      setUpdateStatus('Version 1.0.1 — Tap to retry', 'Update App');
+      showToast('!', message || 'Update download failed');
+    }
+  };
+
+  async function runAutoUpdate() {
+    if (updateInProgress) return;
+    updateInProgress = true;
+    setUpdateButtonsDisabled(true);
+
+    setUpdateStatus('Checking for updates...', 'Checking...');
     try {
       let info;
       if (isCapacitorNative()) {
@@ -1355,8 +1388,8 @@ window.addEventListener('DOMContentLoaded', () => {
         if (!resp.ok) throw new Error(`Check failed (${resp.status})`);
         const rel = await resp.json();
         const apk = (rel.assets || []).find((a) => /\.apk$/i.test(a.name));
-        const latest = rel.tag_name || 'v1.0.0';
-        const cur = '1.0.0';
+        const latest = rel.tag_name || 'v1.0.1';
+        const cur = '1.0.1';
         const a = String(latest).replace(/^v/i, '').split('.').map(Number);
         const b = cur.split('.').map(Number);
         const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
@@ -1375,48 +1408,55 @@ window.addEventListener('DOMContentLoaded', () => {
       }
 
       if (!info.updateAvailable) {
-        if (sub) sub.textContent = `Up to date (${info.currentVersion})`;
+        setUpdateStatus(`Up to date (${info.currentVersion})`, `Up to date (${info.currentVersion})`);
+        updateInProgress = false;
         return;
       }
 
-      if (sub) sub.textContent = `Update available: ${info.latestVersion}`;
-      openOptionPicker({
-        title: `Update ${info.latestVersion} Available`,
-        options: [
-          ...(info.downloadUrl ? [{ value: 'install', label: `Download & Install (${info.assetName || info.latestVersion})` }] : []),
-          { value: 'open', label: 'View Release on GitHub' }
-        ],
-        onSelect: async (choice) => {
-          if (choice === 'open') {
-            window.open(info.releaseUrl, '_blank');
-            return;
-          }
-          if (isCapacitorNative()) {
-            window.open(info.downloadUrl || info.releaseUrl, '_blank');
-            return;
-          }
-          if (sub) sub.textContent = `Downloading ${info.latestVersion}...`;
-          const applyResp = await fetch('/api/app/apply-update', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ downloadUrl: info.downloadUrl, assetName: info.assetName })
-          });
-          const res = await applyResp.json();
-          if (!applyResp.ok) throw new Error(res.error || 'Update failed');
-          if (sub) {
-            sub.textContent = res.status === 'restarting'
-              ? 'Restarting with update...'
-              : res.status === 'installer_launched'
-                ? 'Installer launched'
-                : `Downloaded to ${res.path}`;
-          }
+      if (!info.downloadUrl) {
+        throw new Error(`No installer found for ${info.latestVersion}`);
+      }
+
+      setUpdateStatus(`Downloading ${info.latestVersion}...`, `Updating ${info.latestVersion}...`);
+
+      if (isCapacitorNative()) {
+        if (window.RupeeTrackUpdater && typeof window.RupeeTrackUpdater.installApk === 'function') {
+          window.RupeeTrackUpdater.installApk(info.downloadUrl);
+          return;
         }
+        window.open(info.downloadUrl || info.releaseUrl, '_blank');
+        setUpdateStatus(`Opened download for ${info.latestVersion}`, 'Update App');
+        updateInProgress = false;
+        return;
+      }
+
+      const applyResp = await fetch('/api/app/apply-update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ downloadUrl: info.downloadUrl, assetName: info.assetName })
       });
+      const res = await applyResp.json();
+      if (!applyResp.ok) throw new Error(res.error?.message || res.error || 'Update failed');
+
+      if (res.status === 'installing_and_restarting' || res.status === 'restarting') {
+        setUpdateStatus(`Installing ${info.latestVersion} & restarting...`, 'Installing...');
+      } else {
+        setUpdateStatus(`Downloaded to ${res.path}`, 'Update Ready');
+        updateInProgress = false;
+      }
     } catch (err) {
-      if (sub) sub.textContent = 'Version 1.0.0';
-      showToast('!', err.message || 'Unable to check for updates');
+      setUpdateStatus('Version 1.0.1 — Tap to check & auto-install', 'Update App');
+      showToast('!', err.message || 'Unable to update right now');
+      updateInProgress = false;
+    } finally {
+      if (!updateInProgress) {
+        setUpdateButtonsDisabled(false);
+      }
     }
-  });
+  }
+
+  document.getElementById('btn-check-updates')?.addEventListener('click', runAutoUpdate);
+  document.getElementById('btn-sidebar-update')?.addEventListener('click', runAutoUpdate);
 
   document.getElementById('btn-txn-add-preset')?.addEventListener('click', () => openTemplateModal());
   document.getElementById('btn-open-new-preset')?.addEventListener('click', () => openTemplateModal());

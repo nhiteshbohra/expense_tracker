@@ -52,7 +52,7 @@ async function runFullVerification() {
   try {
     // 1. Check all API & UI endpoints on BOTH Laptop and Dummy Phone
     const getEndpoints = [
-      '/', '/index.html', '/manifest.json', '/sw.js', '/assets/css/styles.css', '/assets/js/app.js',
+      '/', '/index.html', '/assets/css/styles.css', '/assets/js/app.js',
       '/api', '/api/health', '/api/transactions', '/api/wallets', '/api/categories',
       '/api/budgets', '/api/goals', '/api/debts', '/api/recurring', '/api/templates',
       '/api/summary', '/api/export/csv', '/api/devices/self', '/api/devices',

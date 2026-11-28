@@ -4,10 +4,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [1.0.1] - 2026-11-28
 ### Removed
+- Removed remaining PWA assets (`public/manifest.json`, `public/sw.js`, `<link rel="manifest">` in `public/index.html`, and stale copies in `src-tauri/resources/public/`) so RupeeTrack operates purely as a standalone local desktop (Tauri) and Android (Capacitor) application with zero PWA integration.
 - Removed web-browser launchers (`scripts/windows/Launcher.cs`, `scripts/linux/install.sh`) and PWA Service Worker registration (`navigator.serviceWorker.register` in `app.js`) in favor of standalone Electron desktop apps (`RupeeTrack-Windows-x64.exe`, `RupeeTrack-Linux-x64.AppImage`) and Android (`RupeeTrack.apk`).
 
 ### Added
+- **One-Click Auto-Update & Install (`Update App`)**: Added a prominent `Update App` button in the desktop sidebar footer (`#btn-sidebar-update`) and upgraded Settings `Update App` (`#btn-check-updates`) so a single press checks GitHub Releases and automatically downloads, installs, and relaunches the latest version across Linux `.deb` (`pkexec apt-get install`), Linux `.AppImage` (atomic in-place swap), Windows `.exe` (silent NSIS `/S` install + relaunch), and Android `.apk` (native `RupeeTrackUpdater.installApk` via `FileProvider`).
 - **In-App GitHub Release Updater**: Added `Check for Updates` in Settings (`#btn-check-updates`, `GET /api/app/update-check`, `POST /api/app/apply-update`) to check `nhiteshbohra/expense_tracker` GitHub Releases and download/install updates across Windows, Linux, and Android.
 - **Linux `.deb` Installer**: Added `deb` bundle target (`RupeeTrack-Linux-x64.deb`) alongside `.AppImage` so Ubuntu/Debian/Mint users get an automatic Application Menu shortcut with zero terminal dependency.
 - Standalone Electron Desktop App wrapper (`electron/main.js`) and `electron-builder` targets (`build:win` -> `RupeeTrack-Windows-x64.exe`, `build:linux` -> `RupeeTrack-Linux-x64.AppImage`) so Windows and Linux launch in a native desktop window instead of a browser tab while keeping LAN/USB sync active on port `18473`.

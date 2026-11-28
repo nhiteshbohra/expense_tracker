@@ -1,23 +1,113 @@
 package com.ktwapps.expensetracker.local;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class MainActivity extends BridgeActivity {
     private static final int REQ_CAMERA = 1001;
     private PermissionRequest pendingWebPermission;
 
+    private class UpdaterBridge {
+        @JavascriptInterface
+        public void installApk(final String downloadUrl) {
+            if (downloadUrl == null ||
+                !(downloadUrl.startsWith("https://github.com/nhiteshbohra/expense_tracker/releases/download/") ||
+                  downloadUrl.startsWith("https://github.com/nhiteshbohra/expense-tracker/releases/download/"))) {
+                notifyWeb("error", "Invalid release download URL");
+                return;
+            }
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    notifyWeb("downloading", "Downloading update...");
+                    String currentUrl = downloadUrl;
+                    int redirects = 0;
+                    while (redirects < 5) {
+                        URL url = new URL(currentUrl);
+                        conn = (HttpURLConnection) url.openConnection();
+                        conn.setInstanceFollowRedirects(true);
+                        conn.setRequestProperty("User-Agent", "RupeeTrack-Android-Updater");
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(60000);
+                        int code = conn.getResponseCode();
+                        if (code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                            code == HttpURLConnection.HTTP_MOVED_PERM ||
+                            code == HttpURLConnection.HTTP_SEE_OTHER ||
+                            code == 307 || code == 308) {
+                            String location = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (location == null) throw new Exception("Empty redirect");
+                            currentUrl = location;
+                            redirects++;
+                            continue;
+                        }
+                        if (code < 200 || code >= 300) {
+                            throw new Exception("Download failed (" + code + ")");
+                        }
+                        break;
+                    }
+
+                    File apkFile = new File(getCacheDir(), "RupeeTrack-update.apk");
+                    try (InputStream in = conn.getInputStream();
+                         FileOutputStream out = new FileOutputStream(apkFile)) {
+                        byte[] buf = new byte[16384];
+                        int len;
+                        while ((len = in.read(buf)) != -1) {
+                            out.write(buf, 0, len);
+                        }
+                    }
+
+                    notifyWeb("installing", "Opening installer...");
+                    Uri apkUri = FileProvider.getUriForFile(
+                        MainActivity.this,
+                        getPackageName() + ".fileprovider",
+                        apkFile
+                    );
+                    Intent intent = new Intent(Intent.ACTION_VIEW);
+                    intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    runOnUiThread(() -> startActivity(intent));
+                } catch (Exception e) {
+                    notifyWeb("error", e.getMessage() != null ? e.getMessage() : "Update download failed");
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }).start();
+        }
+    }
+
+    private void notifyWeb(final String status, final String message) {
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        final String safeStatus = status.replace("\\", "\\\\").replace("'", "\\'");
+        final String safeMsg = (message == null ? "" : message).replace("\\", "\\\\").replace("'", "\\'");
+        runOnUiThread(() -> bridge.getWebView().evaluateJavascript(
+            "if (window.__onAndroidUpdateStatus) window.__onAndroidUpdateStatus('" + safeStatus + "', '" + safeMsg + "');",
+            null
+        ));
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (this.bridge != null && this.bridge.getWebView() != null) {
+            this.bridge.getWebView().addJavascriptInterface(new UpdaterBridge(), "RupeeTrackUpdater");
+
             getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
                 @Override
                 public void handleOnBackPressed() {

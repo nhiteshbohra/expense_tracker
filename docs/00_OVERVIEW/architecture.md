@@ -1,7 +1,7 @@
 # System Architecture Specification
 
 ## 1. Overview
-Money Manager is a cross-platform Progressive Web App (PWA) backed by a modular Node.js / Express REST API and an embedded SQLite (`node:sqlite`) database. It supports real-time synchronization across PC and mobile devices using Server-Sent Events (SSE).
+RupeeTrack is a local-first, cross-platform desktop (Tauri v2) and mobile (Capacitor Android) application backed by a modular Node.js / Express REST API and an embedded SQLite (`node:sqlite`) database. It supports real-time synchronization across PC and mobile devices over LAN/USB using Server-Sent Events (SSE).
 
 ---
 
@@ -71,10 +71,8 @@ expense-tracker/
 │       ├── templates.js
 │       ├── transactions.js
 │       └── wallets.js
-├── public/                    # Static PWA frontend
+├── public/                    # Static frontend assets (bundled into Tauri desktop & Android APK)
 │   ├── index.html
-│   ├── manifest.json
-│   ├── sw.js
 │   └── assets/
 │       ├── css/styles.css
 │       └── js/
@@ -95,7 +93,7 @@ expense-tracker/
 
 ```mermaid
 flowchart LR
-    UI["PWA Frontend (public/assets/js/*)"] -->|HTTP JSON / CSV| Routes["src/routes/*"]
+    UI["Desktop / Mobile UI (public/assets/js/*)"] -->|HTTP JSON / CSV| Routes["src/routes/*"]
     Routes --> Controllers["src/controllers/*"]
     Controllers --> Services["src/services/*"]
     Services --> Models["src/models/*"]

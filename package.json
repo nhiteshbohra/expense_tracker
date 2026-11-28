@@ -1,12 +1,12 @@
 {
   "name": "rupeetrack",
-  "version": "1.0.0",
-  "description": "Cross-platform Money Manager Expense Tracker with modular Express/SQLite backend and PWA frontend",
+  "version": "1.0.1",
+  "description": "Cross-platform RupeeTrack Expense Tracker with modular Express/SQLite backend and native desktop/Android frontend",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "build:server": "esbuild server.js --bundle --platform=node --target=node22 --external:node:sqlite --outfile=src-tauri/resources/server.cjs && node -e \"const fs=require('fs'); fs.cpSync('public','src-tauri/resources/public',{recursive:true});\"",
+    "build:server": "esbuild server.js --bundle --platform=node --target=node22 --external:node:sqlite --outfile=src-tauri/resources/server.cjs && node -e \"const fs=require('fs'); fs.rmSync('src-tauri/resources/public',{recursive:true,force:true}); fs.cpSync('public','src-tauri/resources/public',{recursive:true});\"",
     "tauri": "tauri",
     "demo:pair": "node scripts/demo-phone-laptop.js",
     "verify:pair": "node scripts/verify-phone-laptop.js",

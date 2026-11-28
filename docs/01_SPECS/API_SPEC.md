@@ -54,3 +54,7 @@
 - `PUT /api/wallets/:id` — Supports `name`, `color`, `icon`, `initial_balance`, `exclude_from_total`, and `archived`.
 - `POST/PUT /api/transactions` — Supports `notes`, `fee` (Transfer fee), and `receipt_image` (optional image data URL).
 - `POST /api/sync/client-ack` — Records client-initiated mobile sync completion (`device_id`, `pulled`, `pushed`) in `devices.last_sync_at` and `sync_sessions`.
+
+### In-App Auto-Updater (`/api/app`)
+- `GET /api/app/update-check` — Checks latest GitHub Release (`nhiteshbohra/expense_tracker`), compares semver against `package.json` version, and returns `{ currentVersion, latestVersion, updateAvailable, releaseUrl, assetName, downloadUrl, platform }`.
+- `POST /api/app/apply-update` — Validates GitHub release download URL (`{ downloadUrl, assetName }`), downloads the platform package (`.deb`, `.AppImage`, or `.exe`), launches the automated install & relaunch sequence (`pkexec apt-get install` / atomic AppImage swap / silent NSIS `/S`), schedules graceful app exit, and returns `{ status: 'installing_and_restarting', platform, format, path }`.

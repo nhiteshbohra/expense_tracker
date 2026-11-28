@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Money Manager &mdash; Expense Tracker</title>
-  <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" href="/assets/icons/favicon.png" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="description" content="Cross-platform expense tracker with offline auto-sync, wallets, budgets, and goals." />
@@ -69,6 +68,10 @@
         <input type="file" id="csv-import-file" accept=".csv" style="display:none;" />
         <button class="btn btn-secondary btn-sm btn-block" id="btn-import-csv">Import CSV</button>
         <button class="btn btn-secondary btn-sm btn-block" id="btn-export-csv">Export CSV</button>
+        <button class="btn btn-secondary btn-sm btn-block" id="btn-sidebar-update" title="Check &amp; automatically install latest release">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="sidebar-update-label">Update App</span>
+        </button>
       </div>
     </aside>
 
@@ -425,7 +428,7 @@
               <span class="settings-chevron">&rsaquo;</span>
             </button>
             <button type="button" class="settings-row" id="btn-check-updates">
-              <div class="settings-row-text"><span class="settings-row-title">Check for Updates</span><span class="settings-row-sub" id="settings-update-sub">Version 1.0.0</span></div>
+              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.0.1 — Tap to check &amp; auto-install</span></div>
               <span class="settings-chevron">&rsaquo;</span>
             </button>
           </div>

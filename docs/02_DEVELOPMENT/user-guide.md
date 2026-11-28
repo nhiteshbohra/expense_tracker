@@ -1,16 +1,16 @@
 # User Guide
 
 ## 1. Starting the App
+- **Windows / Linux Desktop**: Launch **RupeeTrack** directly from your Start Menu / Application Menu (installed via `.exe`, `.deb`, or `.AppImage`). It opens in its own native desktop window with an embedded local SQLite database and LAN/USB sync engine on port `18473`.
+- **Android**: Install and open **`RupeeTrack.apk`** (works standalone offline).
+- **From Source (Development)**:
 ```bash
 npm install
-npm start
+npm run tauri dev
 ```
-The server starts on port `3000` (binds to `0.0.0.0`) and automatically seeds your SQLite database on first launch.
 
-### Accessing on PC & Phone
-- **PC**: Open `http://localhost:3000` in Chrome/Edge/Brave. Click the **Install** icon in the address bar to run it as a standalone desktop app.
-- **Phone (Same Wi-Fi)**: Open `http://<your-pc-ip>:3000` (printed in the terminal on startup) and tap **Add to Home Screen** to install as a full-screen mobile PWA.
-- **Offline & Local Peer Sync**: Each device works independently offline. Pair devices once under **Devices & Sync**; whenever paired devices are on the same local Wi-Fi, they discover each other and synchronize automatically.
+### Syncing PC & Phone
+- **Offline & Local Peer Sync**: Each device works independently offline. Pair devices once under **Settings → This Device** (`Find Nearby` or QR); whenever paired devices are on the same local Wi-Fi (or USB via `adb reverse tcp:18473 tcp:18473`), they discover each other and synchronize automatically.
 
 ---
 

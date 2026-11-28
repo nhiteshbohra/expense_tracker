@@ -504,7 +504,7 @@ test('T4-04: Multi-device concurrent live sync delivers SSE updates and identica
   }
 });
 
-test('T4-05: Modular static asset serving and PWA manifest/service-worker contract over HTTP', async () => {
+test('T4-05: Modular static asset serving over HTTP without PWA manifest or service worker', async () => {
   const server = await startTestServer({ seed: false });
   try {
     const htmlRoutes = ['/', '/index.html'];
@@ -517,31 +517,17 @@ test('T4-05: Modular static asset serving and PWA manifest/service-worker contra
       if (route === '/') indexHtml = res.text;
     }
 
-    assert.match(indexHtml, /<link[^>]+rel=["']manifest["'][^>]+href=["']\/manifest\.json["']/i);
+    assert.ok(!/<link[^>]+rel=["']manifest["']/i.test(indexHtml), 'index.html must not link a PWA manifest');
     assert.match(indexHtml, /<link[^>]+href=["']\/assets\/css\/styles\.css["']/i);
     assert.match(indexHtml, /<script[^>]+type=["']module["'][^>]+src=["']\/assets\/js\/app\.js["']/i);
     assert.ok(!/<style[\s>]/i.test(indexHtml), 'index.html must not embed monolithic inline <style>');
     assert.ok(!/let\s+state\s*=\s*\{/.test(indexHtml), 'index.html must not embed monolithic inline state script');
 
     const manifestRes = await server.rawRequest('/manifest.json');
-    assert.equal(manifestRes.status, 200);
-    assert.match(manifestRes.headers.get('content-type') || '', /json/i);
-    const manifest = JSON.parse(manifestRes.text);
-    assert.ok(typeof manifest.name === 'string' && manifest.name.length > 0);
-    assert.ok(typeof manifest.short_name === 'string' && manifest.short_name.length > 0);
-    assert.equal(manifest.start_url, '/');
-    assert.ok(typeof manifest.display === 'string' && manifest.display.length > 0);
-    assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0);
-    assert.ok(
-      manifest.icons.some((icon) => String(icon.type || '').includes('svg') || String(icon.src || '').includes('svg')),
-      'manifest.json icons should include SVG icon'
-    );
+    assert.equal(manifestRes.status, 404, 'PWA manifest.json should not be served');
 
     const swRes = await server.rawRequest('/sw.js');
-    assert.equal(swRes.status, 200);
-    assert.match(swRes.headers.get('content-type') || '', /javascript/i);
-    assert.ok(swRes.text.includes('/api/'), 'sw.js must bypass /api/ caching');
-    assert.ok(swRes.text.includes('/assets/'), 'sw.js must reference modular /assets/ files');
+    assert.equal(swRes.status, 404, 'PWA sw.js should not be served');
 
     const cssRes = await server.rawRequest('/assets/css/styles.css');
     assert.equal(cssRes.status, 200);

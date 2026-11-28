@@ -46,7 +46,9 @@ function createApiRouter({ db, sseService }) {
         '/api/conflicts',
         '/api/backups',
         '/api/tags',
-        '/api/settings'
+        '/api/settings',
+        '/api/app/update-check',
+        '/api/app/apply-update'
       ]
     });
   });

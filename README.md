@@ -60,7 +60,7 @@ Grab the latest installers and binaries from the [**GitHub Releases**](https://g
 git clone https://github.com/nhiteshbohra/expense_tracker.git
 cd expense_tracker
 npm install
-npm run electron
+npm run tauri dev
 ```
 
 ---

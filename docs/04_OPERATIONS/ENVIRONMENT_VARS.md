@@ -11,3 +11,7 @@ Every environment variable utilized by this system MUST be declared in this regi
 | `ENABLE_DISCOVERY` | Optional | `true` | Public | Set to `'false'` to disable UDP LAN device discovery broadcasts |
 | `ENABLE_AUTO_BACKUP` | Optional | `true` | Public | Set to `'false'` to disable scheduled automatic encrypted backups |
 | `AUTO_BACKUP_PASSPHRASE` | Optional | `local-auto-backup-key` | Secret | Passphrase used to encrypt automatic AES-256-GCM local backups |
+| `APPIMAGE` | Optional | - | Internal | Set automatically by Linux AppImage runtime; used by auto-updater for atomic in-place replacement |
+| `RUPEETRACK_PARENT_PID` | Optional | - | Internal | Set by Tauri desktop host (`src-tauri/src/main.rs`) so the auto-updater cleanly exits the GUI window before installing |
+| `RUPEETRACK_EXEC_PATH` | Optional | `/usr/bin/rupeetrack` | Internal | Set by Tauri desktop host (`src-tauri/src/main.rs`) to relaunch the exact binary after an update installs |
+| `LOCALAPPDATA` | Optional | - | Internal | Windows standard environment variable used as fallback path to relaunch `RupeeTrack.exe` after silent NSIS install |
