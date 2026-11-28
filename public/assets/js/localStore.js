@@ -358,6 +358,10 @@ export const localStore = {
       } catch {}
     }
 
+    // Check USB-tunneled / loopback server (adb reverse tcp:3000 tcp:3000) first
+    await probeHost('127.0.0.1', 3000);
+    if (found.length > 0) return found;
+
     const prefixes = ['192.168.1', '192.168.0', '192.168.29', '192.168.43', '10.0.0'];
     for (const prefix of prefixes) {
       for (let start = 1; start <= 254; start += 25) {
@@ -485,6 +489,15 @@ export const localStore = {
     const targetPort = qr_payload.port;
     const self = localStore.getCurrentDevice();
     const baseUrl = `http://${targetHost}:${targetPort}`;
+    let ephPubHex = qr_payload.ephemeral_public_key || '';
+    try {
+      if (typeof crypto !== 'undefined' && crypto.subtle) {
+        const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+        const raw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+        ephPubHex = Array.from(raw).map((b) => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch {}
+
     const res = await fetch(`${baseUrl}/api/pairing/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -496,6 +509,7 @@ export const localStore = {
         platform: self.platform,
         public_key: `apk-${self.device_id}`,
         fingerprint: self.fingerprint,
+        ephemeral_public_key: ephPubHex,
         host: '127.0.0.1',
         port: 3000
       })

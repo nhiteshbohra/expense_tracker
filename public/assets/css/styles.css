@@ -688,7 +688,11 @@ body {
 
 /* Native Mobile Components (Month Nav, Summary Strip, Calendar, Wallet Hero) */
 .mobile-only-btn { display: none; }
-@media (max-width: 960px) { .mobile-only-btn { display: inline-flex; } }
+.desktop-only-btn { display: inline-flex; }
+@media (max-width: 960px) {
+  .mobile-only-btn { display: inline-flex; }
+  .desktop-only-btn { display: none; }
+}
 
 .month-nav-bar {
   display: flex;

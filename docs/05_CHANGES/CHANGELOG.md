@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Daily-grouped Ledger transactions with `< Month >` navigator, 3-column summary strip, and collapsible filter bar.
 - Wallet Hub hero balance card with hide/show eye toggle and quick-jump cards for Budgets/Goals, Debts/Recurring, Sync/Backups, and CSV.
 - Full-screen native-style Transaction entry sheet on mobile with top `SAVE` button and collapsible calculator keypad.
-- 1-tap `Devices & Sync` icon in mobile topbar (and clickable `Up to date` status pill) with **Find Nearby** Wi-Fi auto-discovery, **Scan QR**, and **Show QR**.
+- Unified **Settings** page (`Preferences`, `This Device` with `Find Nearby` / `Scan QR` / `Show QR`, `Paired Devices`, `Encrypted Backups`, and `Sync Sessions Log`) reachable via a single Settings gear icon in the mobile topbar.
+- ECDH `P-256` `ephemeral_public_key` generation in `localStore.js` `joinRemotePairing` and `127.0.0.1:3000` USB `adb reverse` fallback in `discoverNearby`, verified live between `hitsh-LOQ-15ARP9` and `Android-Phone` (`android-cdbc4d5c`).
 - Full standalone Android APK parity in `localStore.js` & `api.js` for device identity, pairing (`discoverNearby`, `pairWithNearbyHost`, `joinRemotePairing`, `createPairing`, `syncPeer`), conflicts, and backups, plus `android:usesCleartextTraffic="true"` for LAN Wi-Fi sync.
 - Transaction Ledger pagination (`#btn-load-more-txns`), local bundled offline `Chart.js` + `qrcode-generator` + `jsQR` (zero external CDN scripts), retained failed-sync recovery queue (`mm_failed_queue`), per-peer discovery sync lock, and accessible pinch-to-zoom viewport.
 

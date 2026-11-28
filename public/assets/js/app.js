@@ -20,7 +20,7 @@ const VIEW_TITLES = {
   wallets: 'Wallet',
   'budgets-goals': 'Budgets & Goals',
   'debts-recurring': 'Debts & Recurring',
-  devices: 'Devices & Sync'
+  devices: 'Settings'
 };
 
 const SVG_ICONS = {
@@ -965,6 +965,20 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('btn-wallet-csv-export')?.addEventListener('click', () => {
     document.getElementById('btn-export-csv').click();
+  });
+  document.getElementById('btn-settings-theme')?.addEventListener('click', () => {
+    document.getElementById('btn-theme-toggle')?.click();
+  });
+  document.getElementById('btn-settings-hide-bal')?.addEventListener('click', () => {
+    state.hideBalances = !state.hideBalances;
+    renderWallets();
+    showToast('✓', state.hideBalances ? 'Balances hidden' : 'Balances visible');
+  });
+  document.getElementById('btn-settings-csv-in')?.addEventListener('click', () => {
+    document.getElementById('btn-import-csv')?.click();
+  });
+  document.getElementById('btn-settings-csv-out')?.addEventListener('click', () => {
+    document.getElementById('btn-export-csv')?.click();
   });
 
   document.getElementById('btn-save-txn-top')?.addEventListener('click', () => {
