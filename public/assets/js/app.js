@@ -201,8 +201,7 @@ async function loadDevicesAndSyncView() {
       devList.querySelectorAll('.btn-dev-sync').forEach((b) => b.addEventListener('click', async () => {
         try {
           resetRemoteCircuitBreaker();
-          const res = await api.syncPeer(b.dataset.id);
-          showToast('✓', `Synced (${res.pulled} pulled, ${res.pushed} pushed)`);
+          await api.syncPeer(b.dataset.id);
           loadAllData();
           loadDevicesAndSyncView();
         } catch (err) { showToast('!', err.message); }
@@ -222,12 +221,10 @@ async function loadDevicesAndSyncView() {
       }));
       devList.querySelectorAll('.btn-dev-revoke').forEach((b) => b.addEventListener('click', async () => {
         await api.revokeDevice(b.dataset.id);
-        showToast('✓', 'Device revoked');
         loadDevicesAndSyncView();
       }));
       devList.querySelectorAll('.btn-dev-delete').forEach((b) => b.addEventListener('click', async () => {
         await api.deleteDevice(b.dataset.id);
-        showToast('✓', 'Device removed');
         loadDevicesAndSyncView();
       }));
     }
@@ -253,7 +250,6 @@ async function loadDevicesAndSyncView() {
 
       confList.querySelectorAll('.btn-conf-res').forEach((b) => b.addEventListener('click', async () => {
         await api.resolveConflict(b.dataset.id, { choice: b.dataset.choice });
-        showToast('✓', 'Conflict resolved');
         loadAllData();
         loadDevicesAndSyncView();
       }));
@@ -410,7 +406,7 @@ function renderQuickChips() {
       const tpl = state.templates.find((t) => t.id === Number(btn.dataset.tplId));
       if (!tpl) return;
       try {
-        const res = await api.createTransaction({
+        await api.createTransaction({
           date: new Date().toISOString(),
           type: tpl.type,
           category: tpl.category,
@@ -418,10 +414,6 @@ function renderQuickChips() {
           wallet: tpl.wallet,
           memo: tpl.memo || tpl.name
         });
-        if (res && res._queued) {
-          const label = tpl.name;
-          showToast('⏳', `Queued ${label} for sync`);
-        }
         await loadAllData();
       } catch (err) {
         showToast('!', err.message);
@@ -961,9 +953,6 @@ async function syncAndLoad() {
     updateSyncBadge();
     const { flushed } = await flushOfflineQueue();
     state.isSyncing = false;
-    if (flushed > 0) {
-      showToast('✓', `Auto-synced ${flushed} offline ${flushed === 1 ? 'entry' : 'entries'}`);
-    }
   }
   await loadAllData();
 }
@@ -1616,7 +1605,6 @@ window.addEventListener('DOMContentLoaded', () => {
     if (val) localStorage.setItem('mm_server_url', val);
     else localStorage.removeItem('mm_server_url');
     resetRemoteCircuitBreaker();
-    showToast('✓', val ? `Sync server set to ${val}` : 'Cleared custom sync URL');
     syncAndLoad();
   });
 
@@ -1692,8 +1680,7 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-approve-pairing').addEventListener('click', async () => {
     if (!activePairingSessionId) return;
     try {
-      const res = await api.approvePairing(activePairingSessionId);
-      showToast('✓', res.status === 'Completed' ? 'Device paired!' : 'Local approval recorded; waiting for peer');
+      await api.approvePairing(activePairingSessionId);
       closeModal('modal-pairing');
       loadDevicesAndSyncView();
     } catch (err) {
@@ -1737,7 +1724,6 @@ window.addEventListener('DOMContentLoaded', () => {
           btn.textContent = 'Pairing...';
           try {
             const res = await api.pairWithNearbyHost(btn.dataset.host, Number(btn.dataset.port) || 18473);
-            showToast('✓', `Paired with ${res.device?.device_name || btn.dataset.host}!`);
             if (res.device?.device_id) {
               await api.syncPeer(res.device.device_id).catch(() => {});
             }
@@ -1830,7 +1816,6 @@ window.addEventListener('DOMContentLoaded', () => {
             if (decoded) {
               document.getElementById('join-qr-input').value = decoded;
               stopQrScanner();
-              showToast('✓', 'QR code scanned!');
               document.getElementById('btn-confirm-join-qr').click();
               return;
             }
@@ -1859,7 +1844,6 @@ window.addEventListener('DOMContentLoaded', () => {
       stopQrScanner();
       const qr = JSON.parse(document.getElementById('join-qr-input').value.trim());
       await api.joinRemotePairing(qr, window.location.hostname, Number(window.location.port) || 18473);
-      showToast('✓', 'Joined pairing session! Approve on host device to finish.');
       closeModal('modal-join-pairing');
       loadDevicesAndSyncView();
     } catch (err) {
@@ -1876,7 +1860,6 @@ window.addEventListener('DOMContentLoaded', () => {
       } else {
         await api.renameDevice(state.renameTarget.id, newName);
       }
-      showToast('✓', 'Device renamed');
       closeModal('modal-rename-device');
       loadDevicesAndSyncView();
     } catch (err) {
@@ -1912,8 +1895,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const pass = document.getElementById('restore-passphrase').value;
     if (!state.pendingRestoreContent || !pass) return;
     try {
-      const res = await api.restoreBackup(state.pendingRestoreContent, pass);
-      showToast('✓', `Restored ${res.counts.transactions} transactions`);
+      await api.restoreBackup(state.pendingRestoreContent, pass);
       closeModal('modal-restore-backup');
       await loadAllData();
       loadDevicesAndSyncView();
@@ -1929,8 +1911,7 @@ window.addEventListener('DOMContentLoaded', () => {
       return;
     }
     try {
-      const res = await api.createBackup(pass);
-      showToast('✓', `Encrypted backup saved (${res.counts.transactions} txns)`);
+      await api.createBackup(pass);
       document.getElementById('backup-passphrase').value = '';
       closeModal('modal-backup');
       loadDevicesAndSyncView();
@@ -1950,9 +1931,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!file) return;
     try {
       const text = await file.text();
-      const res = await api.importCsv(text);
-      const dupMsg = res.duplicatesSkipped ? ` (${res.duplicatesSkipped} existing skipped)` : '';
-      showToast('✓', `Imported ${res.imported} new transactions${dupMsg}`);
+      await api.importCsv(text);
       await loadAllData();
     } catch (err) {
       showToast('!', err.message);
