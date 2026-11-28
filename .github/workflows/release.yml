@@ -22,24 +22,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install production dependencies
-        run: npm ci --omit=dev
-      - name: Package Windows x64 + Launcher .exe
+      - name: Package ultra-lightweight Windows x64 + Launcher .exe
         shell: powershell
         run: |
-          $nodeVer = (node -v)
-          $nodeZip = "node-$nodeVer-win-x64.zip"
-          Invoke-WebRequest -Uri "https://nodejs.org/dist/$nodeVer/$nodeZip" -OutFile $nodeZip
-          Expand-Archive -Path $nodeZip -DestinationPath "node_tmp" -Force
           $stage = "RupeeTrack-Windows-x64"
-          New-Item -ItemType Directory -Force -Path "$stage\app", "$stage\runtime" | Out-Null
-          Copy-Item "node_tmp\node-$nodeVer-win-x64\node.exe" "$stage\runtime\node.exe"
+          New-Item -ItemType Directory -Force -Path "$stage\app" | Out-Null
           Copy-Item "server.js", "package.json" "$stage\app\"
-          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "node_modules\@capacitor*"
-          Copy-Item -Recurse "src", "public", "node_modules" "$stage\app\"
+          Copy-Item -Recurse "src", "public" "$stage\app\"
+          npm install --omit=dev --no-package-lock --prefix "$stage\app" express cors dotenv
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /out:"$stage\RupeeTrack.exe" scripts\windows\Launcher.cs
-          python -c "import os, zipfile; z=zipfile.ZipFile('RupeeTrack-Windows-x64.zip','w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f), '$stage').replace(os.sep, '/')) for r,_,fs in os.walk('$stage') for f in fs]; z.close()"
+          & $csc /nologo /reference:System.IO.Compression.FileSystem.dll /out:"$stage\RupeeTrack.exe" scripts\windows\Launcher.cs
+          python -c "import os, zipfile; z=zipfile.ZipFile('RupeeTrack-Windows-x64.zip','w',zipfile.ZIP_DEFLATED,compresslevel=9); [z.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f), '$stage').replace(os.sep, '/')) for r,_,fs in os.walk('$stage') for f in fs]; z.close()"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
@@ -52,21 +45,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install production dependencies
-        run: npm ci --omit=dev
-      - name: Package Linux x64 setup
+      - name: Package ultra-lightweight Linux x64 setup
         run: |
-          NODE_VER="$(node -v)"
-          NODE_TAR="node-${NODE_VER}-linux-x64.tar.xz"
-          curl -fsSLO "https://nodejs.org/dist/${NODE_VER}/${NODE_TAR}"
-          mkdir -p node_tmp
-          tar -xJf "$NODE_TAR" -C node_tmp
           STAGE="RupeeTrack-Linux-x64"
-          mkdir -p "$STAGE/app" "$STAGE/runtime/bin"
-          cp "node_tmp/node-${NODE_VER}-linux-x64/bin/node" "$STAGE/runtime/bin/node"
+          mkdir -p "$STAGE/app"
           cp server.js package.json "$STAGE/app/"
-          rm -rf node_modules/@capacitor*
-          cp -r src public node_modules "$STAGE/app/"
+          cp -r src public "$STAGE/app/"
+          npm install --omit=dev --no-package-lock --prefix "$STAGE/app" express cors dotenv
           cp scripts/linux/install.sh "$STAGE/install.sh"
           chmod +x "$STAGE/install.sh"
           tar -czf RupeeTrack-Linux-x64.tar.gz "$STAGE"

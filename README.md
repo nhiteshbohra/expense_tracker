@@ -35,8 +35,8 @@ A fast, offline-first, cross-platform personal finance & expense tracker for **W
 Grab the latest installers and binaries from the [**GitHub Releases**](https://github.com/nhiteshbohra/expense-tracker/releases) page:
 
 ### 1. Windows (`.exe`)
-1. Download `RupeeTrack-Windows-x64.zip` from Releases and extract it.
-2. Double-click **`RupeeTrack.exe`** — it starts the local server on port `18473` (no Node.js installation required) and opens the Web UI in your browser.
+1. Download `RupeeTrack-Windows-x64.zip` (~2 MB) from Releases and extract it.
+2. Double-click **`RupeeTrack.exe`** — it uses your installed Node.js `>= 22` (or auto-downloads a portable runtime once on first launch), starts the server on port `18473`, and opens the Web UI in your browser.
 
 ### 2. Linux Setup
 1. Download `RupeeTrack-Linux-x64.tar.gz` from Releases.
