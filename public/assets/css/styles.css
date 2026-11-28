@@ -35,13 +35,13 @@
   --text: #eef2f6;
   --text-muted: #94a3b8;
   --text-dim: #64748b;
-  --accent: #3b82f6;
+  --accent: #3b92ff;
   --accent-hover: #2563eb;
-  --accent-soft: rgba(59, 130, 246, 0.14);
+  --accent-soft: rgba(59, 146, 255, 0.14);
   --income: #34d399;
   --income-bg: rgba(52, 211, 153, 0.12);
-  --expense: #fb7185;
-  --expense-bg: rgba(251, 113, 133, 0.12);
+  --expense: #f73242;
+  --expense-bg: rgba(247, 50, 66, 0.12);
   --transfer: #38bdf8;
   --transfer-bg: rgba(56, 189, 248, 0.12);
   --warning: #fbbf24;
@@ -940,6 +940,52 @@ body {
 .icon-pick-btn.active {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* Launch Splash & Smooth Transitions */
+.app-launch-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--bg);
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+.app-launch-splash.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.launch-splash-logo {
+  width: 76px;
+  height: 76px;
+  border-radius: 20px;
+  box-shadow: var(--shadow-md);
+  animation: splashPop 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.launch-splash-title {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+@keyframes splashPop {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+.modal-overlay.open .modal-box {
+  animation: sheetSlideUp 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes sheetSlideUp {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.btn:active, .quick-chip:active, .nav-btn:active, .fab-add:active {
+  transform: scale(0.97);
 }
 
 /* Accessibility & Reduced Motion */

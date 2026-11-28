@@ -993,12 +993,16 @@ async function loadAllData() {
     });
 
     renderAllViews();
+  const splash = document.getElementById('app-launch-splash');
+  if (splash) splash.classList.add('hidden');
   } catch (err) {
     const cached = loadSnapshotCache();
     if (cached) {
       Object.assign(state, cached);
       document.getElementById('total-count').textContent = state.totalTransactions || 0;
       renderAllViews();
+  const splash = document.getElementById('app-launch-splash');
+  if (splash) splash.classList.add('hidden');
     }
     updateSyncBadge();
   }
@@ -1269,6 +1273,8 @@ window.addEventListener('DOMContentLoaded', () => {
           if (curSub) curSub.textContent = CURRENCY_META[state.currency].label;
           closeModal('modal-currency');
           renderAllViews();
+  const splash = document.getElementById('app-launch-splash');
+  if (splash) splash.classList.add('hidden');
           showToast('✓', `Currency set to ${state.currency}`);
         });
       });

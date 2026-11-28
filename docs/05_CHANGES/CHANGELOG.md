@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - None.
 
 ### Fixed
+- Added Android 12+ `Theme.SplashScreen` launcher icon & background (`styles.xml`), in-app launch splash (`#app-launch-splash`), `sheetSlideUp` modal animations, and `base.apk`-aligned semantic accent/expense color tokens (`#3b92ff` / `#f73242`).
 - Fixed Android hardware/gesture Back button in `MainActivity.java` (`OnBackPressedCallback` + `window.__handleAndroidBack`) so pressing Back closes open modals or returns to Statistic instead of exiting the app.
 - Added Quick Log Presets (`#txn-quick-chips-container`, `⚙ Manage`, `+ Add Preset`) inside the **Transactions** view (`#view-transactions`) alongside Dashboard so users can 1-tap log presets directly while viewing transactions.
 - Fixed Android APK device/pairing/sync routing in `api.js` so `isCapacitorStandalone()` always executes device identity, pairing, and `syncPeer` on `localStore` instead of proxying to the Laptop (`mm_server_url`) and self-looping syncs.
