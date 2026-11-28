@@ -43,6 +43,10 @@
             Ledger
             <span class="nav-badge" id="total-count">0</span>
           </button>
+          <button class="nav-tab" data-view="calendar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            Calendar
+          </button>
           <button class="nav-tab" data-view="wallets">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>
             Wallets
@@ -73,10 +77,13 @@
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <span class="mobile-brand">Money Manager</span>
+          <span class="mobile-brand" id="mobile-topbar-title">Money Manager</span>
           <span class="topbar-title" id="topbar-view-title">Overview</span>
         </div>
         <div class="topbar-right">
+          <button class="btn-icon-sm mobile-only-btn" id="btn-mobile-search" title="Search transactions" aria-label="Search">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </button>
           <button class="sync-pill online" id="btn-sync-pill" title="Click to sync pending offline entries">
             <span class="sync-dot"></span>
             <span id="sync-status">Live Synced</span>
@@ -143,17 +150,38 @@
 
         <!-- VIEW 2: TRANSACTIONS -->
         <section id="view-transactions" class="view-panel" style="display:none;">
+          <div class="month-nav-bar">
+            <button type="button" class="month-nav-btn" id="ledger-month-prev" aria-label="Previous month">&lsaquo;</button>
+            <button type="button" class="month-nav-label" id="ledger-month-label">All Months</button>
+            <button type="button" class="month-nav-btn" id="ledger-month-next" aria-label="Next month">&rsaquo;</button>
+          </div>
+          <div class="summary-strip">
+            <div class="summary-strip-col">
+              <span class="summary-strip-label">Income</span>
+              <span class="summary-strip-val income tabular" id="ledger-income">₹0</span>
+            </div>
+            <div class="summary-strip-col">
+              <span class="summary-strip-label">Expense</span>
+              <span class="summary-strip-val expense tabular" id="ledger-expense">₹0</span>
+            </div>
+            <div class="summary-strip-col">
+              <span class="summary-strip-label">Total</span>
+              <span class="summary-strip-val tabular" id="ledger-total">₹0</span>
+            </div>
+          </div>
+
           <div class="panel">
             <div class="panel-header">
               <div class="panel-title">Transaction Ledger</div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" id="btn-toggle-filters">Filters</button>
                 <button class="btn btn-secondary btn-sm date-preset-btn" data-preset="7d">7 Days</button>
                 <button class="btn btn-secondary btn-sm date-preset-btn" data-preset="this-month">This Month</button>
                 <button class="btn btn-secondary btn-sm date-preset-btn" data-preset="last-month">Last Month</button>
                 <button class="btn btn-primary btn-sm" id="btn-add-txn">+ New Entry</button>
               </div>
             </div>
-            <div class="filter-bar">
+            <div class="filter-bar" id="ledger-filter-bar">
               <input type="text" id="search-input" class="input-field" placeholder="Search memo or category..." />
               <select id="filter-type" class="select-field">
                 <option value="">All Types</option>
@@ -171,18 +199,82 @@
           </div>
         </section>
 
+        <!-- VIEW 2B: CALENDAR -->
+        <section id="view-calendar" class="view-panel" style="display:none;">
+          <div class="month-nav-bar">
+            <button type="button" class="month-nav-btn" id="cal-month-prev" aria-label="Previous month">&lsaquo;</button>
+            <span class="month-nav-label" id="cal-month-label">Nov 2026</span>
+            <button type="button" class="month-nav-btn" id="cal-month-next" aria-label="Next month">&rsaquo;</button>
+          </div>
+          <div class="summary-strip">
+            <div class="summary-strip-col">
+              <span class="summary-strip-label">Income</span>
+              <span class="summary-strip-val income tabular" id="cal-income">₹0</span>
+            </div>
+            <div class="summary-strip-col">
+              <span class="summary-strip-label">Expense</span>
+              <span class="summary-strip-val expense tabular" id="cal-expense">₹0</span>
+            </div>
+            <div class="summary-strip-col">
+              <span class="summary-strip-label">Total</span>
+              <span class="summary-strip-val tabular" id="cal-total">₹0</span>
+            </div>
+          </div>
+          <div class="panel" style="padding:10px;">
+            <div class="calendar-weekdays">
+              <span class="sun">Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+            </div>
+            <div class="calendar-grid" id="calendar-grid"></div>
+          </div>
+          <div class="panel" id="calendar-day-panel" style="display:none;">
+            <div class="panel-header">
+              <div class="panel-title" id="calendar-day-title">Selected Day</div>
+            </div>
+            <div class="txn-list" id="calendar-day-txns"></div>
+          </div>
+        </section>
+
         <!-- VIEW 3: WALLETS -->
         <section id="view-wallets" class="view-panel" style="display:none;">
+          <div class="wallet-hero-card">
+            <div class="wallet-hero-label">Account balance</div>
+            <div class="wallet-hero-row">
+              <span class="wallet-hero-val tabular" id="wallet-hero-balance">₹0.00</span>
+              <button type="button" class="btn-icon-sm" id="btn-toggle-hide-balance" title="Hide/Show balance" aria-label="Toggle balance visibility">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
           <div class="panel">
             <div class="panel-header">
-              <div class="panel-title">Wallet Management</div>
-              <div style="display:flex; gap:8px;">
-                <button class="btn btn-secondary btn-sm" id="btn-add-category">+ Add Category</button>
-                <button class="btn btn-secondary btn-sm" id="btn-add-wallet">+ Add Wallet</button>
-                <button class="btn btn-primary btn-sm" id="btn-tab-transfer">Transfer Funds</button>
+              <div class="panel-title">WALLET</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" id="btn-add-category">+ Category</button>
+                <button class="btn btn-secondary btn-sm" id="btn-add-wallet">+ Wallet</button>
+                <button class="btn btn-primary btn-sm" id="btn-tab-transfer">Transfer</button>
               </div>
             </div>
             <div class="wallets-grid" id="full-wallets-grid"></div>
+          </div>
+
+          <div class="wallet-shortcuts-grid">
+            <button type="button" class="wallet-shortcut-card" data-jump="budgets-goals">
+              <span class="wallet-shortcut-title">Budgets &amp; Goals</span>
+              <span class="wallet-shortcut-sub">Limits, targets &amp; tags</span>
+            </button>
+            <button type="button" class="wallet-shortcut-card" data-jump="debts-recurring">
+              <span class="wallet-shortcut-title">Debts &amp; Recurring</span>
+              <span class="wallet-shortcut-sub">IOUs &amp; auto schedules</span>
+            </button>
+            <button type="button" class="wallet-shortcut-card" data-jump="devices">
+              <span class="wallet-shortcut-title">Sync &amp; Backups</span>
+              <span class="wallet-shortcut-sub">QR pair &amp; encrypted backup</span>
+            </button>
+            <button type="button" class="wallet-shortcut-card" id="btn-wallet-csv-export">
+              <span class="wallet-shortcut-title">CSV Import / Export</span>
+              <span class="wallet-shortcut-sub">Money Manager CSV</span>
+            </button>
           </div>
         </section>
 
@@ -286,35 +378,38 @@
     </div>
   </div>
 
-  <!-- Mobile Bottom Nav -->
+  <!-- Mobile Bottom Nav (5-slot Money Manager Layout) -->
   <nav class="mobile-bottom-nav">
-    <button class="nav-btn active" data-view="dashboard">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-      <span>Overview</span>
-    </button>
     <button class="nav-btn" data-view="transactions">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-      <span>Ledger</span>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+      <span>Transaction</span>
+    </button>
+    <button class="nav-btn" data-view="calendar">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      <span>Calendar</span>
     </button>
     <button class="fab-add" id="fab-add-btn" aria-label="New Transaction">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
     </button>
-    <button class="nav-btn" data-view="budgets-goals">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
-      <span>Budgets</span>
+    <button class="nav-btn active" data-view="dashboard">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="22"/></svg>
+      <span>Statistic</span>
     </button>
-    <button class="nav-btn" data-view="debts-recurring">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-      <span>Debts</span>
+    <button class="nav-btn" data-view="wallets">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>
+      <span>Wallet</span>
     </button>
   </nav>
 
   <!-- MODAL: TRANSACTION WITH IN-APP CALCULATOR -->
   <div class="modal-overlay" id="modal-txn">
-    <div class="modal-box">
-      <div class="modal-title">
-        <span id="modal-txn-heading">Log Transaction</span>
-        <button class="modal-close" data-close="modal-txn">&times;</button>
+    <div class="modal-box modal-txn-sheet">
+      <div class="modal-title modal-txn-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="modal-close" data-close="modal-txn" aria-label="Back">&larr;</button>
+          <span id="modal-txn-heading">Log Transaction</span>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-save-txn-top">SAVE</button>
       </div>
       <div class="segmented-control">
         <button type="button" class="segment-btn active Expense" data-type="Expense">Expense</button>
@@ -322,9 +417,12 @@
         <button type="button" class="segment-btn Transfer" data-type="Transfer">Transfer</button>
       </div>
       <div class="calc-container">
-        <label class="field-label">Amount (₹)</label>
-        <input type="text" id="calc-input" class="calc-display" placeholder="0.00" />
-        <div class="calc-pad">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <label class="field-label" style="margin-bottom:0;">Amount (₹)</label>
+          <button type="button" class="btn-icon-sm" id="btn-toggle-calc" style="color:var(--accent); font-size:12px; font-weight:600;">Keypad</button>
+        </div>
+        <input type="text" inputmode="decimal" id="calc-input" class="calc-display" placeholder="0.00" />
+        <div class="calc-pad" id="calc-pad">
           <button type="button" class="calc-btn" data-calc="7">7</button>
           <button type="button" class="calc-btn" data-calc="8">8</button>
           <button type="button" class="calc-btn" data-calc="9">9</button>

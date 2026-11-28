@@ -14,9 +14,10 @@ import {
 } from './modals.js';
 
 const VIEW_TITLES = {
-  dashboard: 'Overview',
-  transactions: 'Transaction Ledger',
-  wallets: 'Wallets & Transfers',
+  dashboard: 'Statistic',
+  transactions: 'Transactions',
+  calendar: 'Calendar',
+  wallets: 'Wallet',
   'budgets-goals': 'Budgets & Goals',
   'debts-recurring': 'Debts & Recurring',
   devices: 'Devices & Sync'
@@ -74,8 +75,11 @@ function switchView(viewName) {
 
   const titleEl = document.getElementById('topbar-view-title');
   if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || 'Overview';
+  const mobTitleEl = document.getElementById('mobile-topbar-title');
+  if (mobTitleEl) mobTitleEl.textContent = VIEW_TITLES[viewName] || 'Money Manager';
 
   if (viewName === 'dashboard') renderCharts();
+  if (viewName === 'calendar') renderCalendar();
   if (viewName === 'devices') loadDevicesAndSyncView();
 }
 
@@ -256,6 +260,11 @@ function renderSummary() {
 }
 
 function renderWallets() {
+  const mask = (v) => (state.hideBalances ? '₹ ••••••' : formatINR(v));
+  const totalWalletBal = state.wallets.reduce((sum, w) => sum + Number(w.current_balance || 0), 0);
+  const heroEl = document.getElementById('wallet-hero-balance');
+  if (heroEl) heroEl.textContent = mask(totalWalletBal);
+
   const html = state.wallets
     .map((w) => `
       <div class="wallet-card">
@@ -263,10 +272,10 @@ function renderWallets() {
           <span class="wallet-name">${escapeHtml(w.name)}</span>
           <span class="wallet-dot" style="background:${escapeHtml(w.color || '#059669')};"></span>
         </div>
-        <div class="wallet-balance">${formatINR(w.current_balance)}</div>
+        <div class="wallet-balance">${mask(w.current_balance)}</div>
         <div class="wallet-meta">
-          <span>+${formatINR(w.total_income)}</span>
-          <span>-${formatINR(w.total_expense)}</span>
+          <span>+${mask(w.total_income)}</span>
+          <span>-${mask(w.total_expense)}</span>
         </div>
       </div>
     `)
@@ -314,38 +323,65 @@ function renderQuickChips() {
   });
 }
 
-function renderTransactionList(txns) {
-  if (!txns || txns.length === 0) {
-    return '<div style="text-align:center; padding:28px; color:var(--text-dim); font-size:13px;">No transactions found.</div>';
-  }
-  return txns
-    .map((t) => {
-      const sign = t.type === 'Expense' ? '-' : t.type === 'Income' ? '+' : '';
-      const icon = SVG_ICONS[t.type] || SVG_ICONS.Expense;
-      const subText =
-        t.type === 'Transfer'
-          ? `${escapeHtml(t.wallet)} → ${escapeHtml(t.transfer_wallet || 'Target')}`
-          : `${escapeHtml(t.wallet)} · ${escapeHtml(t.category)}`;
+function renderTxnRow(t) {
+  const sign = t.type === 'Expense' ? '-' : t.type === 'Income' ? '+' : '';
+  const icon = SVG_ICONS[t.type] || SVG_ICONS.Expense;
+  const subText =
+    t.type === 'Transfer'
+      ? `${escapeHtml(t.wallet)} → ${escapeHtml(t.transfer_wallet || 'Target')}`
+      : `${escapeHtml(t.wallet)} · ${escapeHtml(t.category)}`;
 
+  return `
+    <div class="txn-item" data-txn-id="${t.id}">
+      <div class="txn-left">
+        <div class="txn-icon ${escapeHtml(t.type)}">${icon}</div>
+        <div class="txn-info">
+          <div class="txn-memo">${escapeHtml(t.memo || t.category || 'Transaction')}</div>
+          <div class="txn-meta">
+            <span class="txn-badge">${subText}</span>
+            <span>${formatDate(t.date)}</span>
+          </div>
+        </div>
+      </div>
+      <div class="txn-right">
+        <div class="txn-amount ${escapeHtml(t.type)}">${sign}${formatINR(t.amount)}</div>
+        <div class="txn-actions">
+          <button class="btn-icon-sm btn-edit-txn" title="Edit" data-id="${t.id}">${SVG_ICONS.Edit}</button>
+          <button class="btn-icon-sm btn-del-txn" title="Delete" data-id="${t.id}">${SVG_ICONS.Trash}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderTransactionList(txns, grouped = false) {
+  if (!txns || txns.length === 0) {
+    return '<div style="text-align:center; padding:32px 16px; color:var(--text-dim); font-size:13.5px;"><strong>No Record</strong><br/>Tap the + button to add your first record.</div>';
+  }
+  if (!grouped) {
+    return txns.map(renderTxnRow).join('');
+  }
+  const groups = new Map();
+  txns.forEach((t) => {
+    const dayKey = String(t.date || '').slice(0, 10) || 'Unknown';
+    if (!groups.has(dayKey)) groups.set(dayKey, []);
+    groups.get(dayKey).push(t);
+  });
+  return Array.from(groups.entries())
+    .map(([dayKey, items]) => {
+      const dayInc = items.filter((i) => i.type === 'Income').reduce((s, i) => s + Number(i.amount || 0), 0);
+      const dayExp = items.filter((i) => i.type === 'Expense').reduce((s, i) => s + Number(i.amount || 0), 0);
+      const net = dayInc - dayExp;
+      const label = dayKey === 'Unknown'
+        ? 'Unknown Date'
+        : new Date(`${dayKey}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
       return `
-        <div class="txn-item" data-txn-id="${t.id}">
-          <div class="txn-left">
-            <div class="txn-icon ${escapeHtml(t.type)}">${icon}</div>
-            <div class="txn-info">
-              <div class="txn-memo">${escapeHtml(t.memo || t.category || 'Transaction')}</div>
-              <div class="txn-meta">
-                <span class="txn-badge">${subText}</span>
-                <span>${formatDate(t.date)}</span>
-              </div>
-            </div>
+        <div class="txn-day-group">
+          <div class="txn-day-header">
+            <span>${escapeHtml(label)}</span>
+            <span class="tabular" style="color:${net >= 0 ? 'var(--income)' : 'var(--expense)'};">${net >= 0 ? '+' : '-'}${formatINR(Math.abs(net))}</span>
           </div>
-          <div class="txn-right">
-            <div class="txn-amount ${escapeHtml(t.type)}">${sign}${formatINR(t.amount)}</div>
-            <div class="txn-actions">
-              <button class="btn-icon-sm btn-edit-txn" title="Edit" data-id="${t.id}">${SVG_ICONS.Edit}</button>
-              <button class="btn-icon-sm btn-del-txn" title="Delete" data-id="${t.id}">${SVG_ICONS.Trash}</button>
-            </div>
-          </div>
+          ${items.map(renderTxnRow).join('')}
         </div>
       `;
     })
@@ -375,10 +411,95 @@ function bindTxnRowActions(container) {
 function renderTransactions() {
   const recentEl = document.getElementById('recent-txn-list');
   const allEl = document.getElementById('all-txn-list');
-  recentEl.innerHTML = renderTransactionList(state.transactions.slice(0, 6));
-  allEl.innerHTML = renderTransactionList(state.transactions);
+  recentEl.innerHTML = renderTransactionList(state.transactions.slice(0, 6), false);
+  allEl.innerHTML = renderTransactionList(state.transactions, true);
   bindTxnRowActions(recentEl);
   bindTxnRowActions(allEl);
+
+  const inc = state.transactions.filter((t) => t.type === 'Income').reduce((s, t) => s + Number(t.amount || 0), 0);
+  const exp = state.transactions.filter((t) => t.type === 'Expense').reduce((s, t) => s + Number(t.amount || 0), 0);
+  const incEl = document.getElementById('ledger-income');
+  const expEl = document.getElementById('ledger-expense');
+  const totEl = document.getElementById('ledger-total');
+  if (incEl) incEl.textContent = formatINR(inc);
+  if (expEl) expEl.textContent = formatINR(exp);
+  if (totEl) totEl.textContent = formatINR(inc - exp);
+}
+
+function renderCalendar() {
+  const grid = document.getElementById('calendar-grid');
+  if (!grid) return;
+  const now = new Date();
+  if (state.calYear === undefined) {
+    state.calYear = now.getFullYear();
+    state.calMonth = now.getMonth();
+  }
+  const y = state.calYear;
+  const m = state.calMonth;
+  const labelEl = document.getElementById('cal-month-label');
+  if (labelEl) labelEl.textContent = new Date(y, m, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+
+  const monthPrefix = `${y}-${String(m + 1).padStart(2, '0')}`;
+  const monthTxns = (state.transactions || []).filter((t) => String(t.date || '').startsWith(monthPrefix));
+  const mInc = monthTxns.filter((t) => t.type === 'Income').reduce((s, t) => s + Number(t.amount || 0), 0);
+  const mExp = monthTxns.filter((t) => t.type === 'Expense').reduce((s, t) => s + Number(t.amount || 0), 0);
+  const cInc = document.getElementById('cal-income');
+  const cExp = document.getElementById('cal-expense');
+  const cTot = document.getElementById('cal-total');
+  if (cInc) cInc.textContent = formatINR(mInc);
+  if (cExp) cExp.textContent = formatINR(mExp);
+  if (cTot) cTot.textContent = formatINR(mInc - mExp);
+
+  const byDay = new Map();
+  monthTxns.forEach((t) => {
+    const dKey = String(t.date || '').slice(0, 10);
+    if (!byDay.has(dKey)) byDay.set(dKey, { inc: 0, exp: 0, items: [] });
+    const entry = byDay.get(dKey);
+    if (t.type === 'Income') entry.inc += Number(t.amount || 0);
+    if (t.type === 'Expense') entry.exp += Number(t.amount || 0);
+    entry.items.push(t);
+  });
+
+  const firstDay = new Date(y, m, 1).getDay();
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const cells = [];
+  for (let i = 0; i < firstDay; i += 1) {
+    cells.push('<div class="cal-cell other-month"></div>');
+  }
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const dStr = `${monthPrefix}-${String(d).padStart(2, '0')}`;
+    const info = byDay.get(dStr);
+    const cls = ['cal-cell', dStr === todayStr ? 'today' : '', state.calSelectedDay === dStr ? 'selected' : ''].filter(Boolean).join(' ');
+    cells.push(`
+      <button type="button" class="${cls}" data-day="${dStr}">
+        <span class="cal-day-num">${d}</span>
+        <div>
+          ${info && info.inc > 0 ? `<div class="cal-day-inc">+${Math.round(info.inc)}</div>` : ''}
+          ${info && info.exp > 0 ? `<div class="cal-day-exp">-${Math.round(info.exp)}</div>` : ''}
+        </div>
+      </button>
+    `);
+  }
+  grid.innerHTML = cells.join('');
+
+  grid.querySelectorAll('.cal-cell[data-day]').forEach((cell) => {
+    cell.addEventListener('click', () => {
+      state.calSelectedDay = cell.dataset.day;
+      renderCalendar();
+      const dayPanel = document.getElementById('calendar-day-panel');
+      const dayTitle = document.getElementById('calendar-day-title');
+      const dayList = document.getElementById('calendar-day-txns');
+      const dayInfo = byDay.get(state.calSelectedDay);
+      if (dayPanel && dayList && dayTitle) {
+        dayPanel.style.display = 'block';
+        dayTitle.textContent = new Date(`${state.calSelectedDay}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+        dayList.innerHTML = renderTransactionList(dayInfo ? dayInfo.items : [], false);
+        bindTxnRowActions(dayList);
+      }
+    });
+  });
 }
 
 function renderBudgets() {
@@ -616,6 +737,7 @@ function renderAllViews() {
   renderWallets();
   renderQuickChips();
   renderTransactions();
+  renderCalendar();
   renderBudgets();
   renderGoals();
   renderDebts();
@@ -766,6 +888,87 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('btn-view-all-txns').addEventListener('click', () => switchView('transactions'));
   document.getElementById('btn-sync-pill').addEventListener('click', () => syncAndLoad());
+
+  const mobileSearchBtn = document.getElementById('btn-mobile-search');
+  if (mobileSearchBtn) {
+    mobileSearchBtn.addEventListener('click', () => {
+      switchView('transactions');
+      const fb = document.getElementById('ledger-filter-bar');
+      if (fb) fb.classList.add('open');
+      const si = document.getElementById('search-input');
+      if (si) si.focus();
+    });
+  }
+
+  const toggleFiltersBtn = document.getElementById('btn-toggle-filters');
+  if (toggleFiltersBtn) {
+    toggleFiltersBtn.addEventListener('click', () => {
+      const fb = document.getElementById('ledger-filter-bar');
+      if (fb) fb.classList.toggle('open');
+    });
+  }
+
+  const shiftLedgerMonth = (delta) => {
+    const now = new Date();
+    if (state.ledgerYear === undefined) {
+      state.ledgerYear = now.getFullYear();
+      state.ledgerMonth = now.getMonth();
+    } else {
+      state.ledgerMonth += delta;
+      if (state.ledgerMonth < 0) { state.ledgerMonth = 11; state.ledgerYear -= 1; }
+      if (state.ledgerMonth > 11) { state.ledgerMonth = 0; state.ledgerYear += 1; }
+    }
+    const y = state.ledgerYear;
+    const m = state.ledgerMonth;
+    const from = `${y}-${String(m + 1).padStart(2, '0')}-01`;
+    const lastDay = new Date(y, m + 1, 0).getDate();
+    const to = `${y}-${String(m + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    const lbl = document.getElementById('ledger-month-label');
+    if (lbl) lbl.textContent = new Date(y, m, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+    document.getElementById('filter-from').value = from;
+    document.getElementById('filter-to').value = to;
+    applyFilters();
+  };
+  document.getElementById('ledger-month-prev')?.addEventListener('click', () => shiftLedgerMonth(-1));
+  document.getElementById('ledger-month-next')?.addEventListener('click', () => shiftLedgerMonth(1));
+  document.getElementById('ledger-month-label')?.addEventListener('click', () => {
+    state.ledgerYear = undefined;
+    state.ledgerMonth = undefined;
+    document.getElementById('ledger-month-label').textContent = 'All Months';
+    document.getElementById('filter-from').value = '';
+    document.getElementById('filter-to').value = '';
+    applyFilters();
+  });
+
+  const shiftCalMonth = (delta) => {
+    const now = new Date();
+    if (state.calYear === undefined) { state.calYear = now.getFullYear(); state.calMonth = now.getMonth(); }
+    state.calMonth += delta;
+    if (state.calMonth < 0) { state.calMonth = 11; state.calYear -= 1; }
+    if (state.calMonth > 11) { state.calMonth = 0; state.calYear += 1; }
+    renderCalendar();
+  };
+  document.getElementById('cal-month-prev')?.addEventListener('click', () => shiftCalMonth(-1));
+  document.getElementById('cal-month-next')?.addEventListener('click', () => shiftCalMonth(1));
+
+  document.getElementById('btn-toggle-hide-balance')?.addEventListener('click', () => {
+    state.hideBalances = !state.hideBalances;
+    renderWallets();
+  });
+
+  document.querySelectorAll('.wallet-shortcut-card[data-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => switchView(btn.dataset.jump));
+  });
+  document.getElementById('btn-wallet-csv-export')?.addEventListener('click', () => {
+    document.getElementById('btn-export-csv').click();
+  });
+
+  document.getElementById('btn-save-txn-top')?.addEventListener('click', () => {
+    document.getElementById('btn-save-txn')?.click();
+  });
+  document.getElementById('btn-toggle-calc')?.addEventListener('click', () => {
+    document.getElementById('calc-pad')?.classList.toggle('collapsed');
+  });
 
   document.getElementById('btn-sidebar-add').addEventListener('click', () => openTxnModal('Expense'));
   document.getElementById('btn-add-txn').addEventListener('click', () => openTxnModal('Expense'));
