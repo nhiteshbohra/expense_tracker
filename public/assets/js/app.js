@@ -16,7 +16,8 @@ import {
   bindModalHandlers,
   getOrderedCategories,
   syncTxnCategoryUI,
-  syncTxnWalletUI
+  syncTxnWalletUI,
+  applyParsedSmsToModal
 } from './modals.js';
 
 const VIEW_TITLES = {
@@ -282,14 +283,75 @@ function renderSummary() {
 
   const strip = document.getElementById('insight-strip');
   if (strip) {
+    const ins = state.summary.insights || {};
     const inc = Number(state.summary.totalIncome || 0);
     const exp = Number(state.summary.totalExpense || 0);
-    const savingsRate = inc > 0 ? Math.round(((inc - exp) / inc) * 100) : 0;
+    const savingsRate = ins.savingsRatePct !== undefined && ins.savingsRatePct !== null
+      ? ins.savingsRatePct
+      : (inc > 0 ? Math.round(((inc - exp) / inc) * 100) : 0);
     const topCat = (state.summary.byCategory || [])[0];
-    strip.innerHTML = `
-      <span>Savings Rate: <strong class="tabular">${savingsRate}%</strong></span>
-      ${topCat ? `<span>Top Category: <strong>${escapeHtml(topCat.category)}</strong> (${formatINR(topCat.total)})</span>` : ''}
-    `;
+    const pills = [];
+
+    if (ins.expenseDeltaPct !== undefined && ins.expenseDeltaPct !== null) {
+      const cls = ins.expenseDeltaPct > 0 ? 'up' : ins.expenseDeltaPct < 0 ? 'down' : '';
+      const sign = ins.expenseDeltaPct > 0 ? '+' : '';
+      pills.push(`<span class="insight-pill ${cls}">MoM Spend: <strong class="tabular">${sign}${ins.expenseDeltaPct}%</strong> (${sign}${formatINR(ins.expenseDelta || 0)})</span>`);
+    }
+    if (ins.dailyBurnRate > 0) {
+      pills.push(`<span class="insight-pill">Burn Rate: <strong class="tabular">${formatINR(ins.dailyBurnRate)}/day</strong> · Est. ${formatINR(ins.projectedMonthExpense || 0)}/mo</span>`);
+    }
+    pills.push(`<span class="insight-pill">Savings Rate: <strong class="tabular">${savingsRate}%</strong></span>`);
+    if (topCat) {
+      pills.push(`<span class="insight-pill">Top: <strong>${escapeHtml(topCat.category)}</strong> (${formatINR(topCat.total)})</span>`);
+    }
+    const topMover = (ins.topMovers || [])[0];
+    if (topMover && topMover.deltaPct !== null) {
+      const sign = topMover.delta > 0 ? '+' : '';
+      pills.push(`<span class="insight-pill ${topMover.delta > 0 ? 'up' : 'down'}">${escapeHtml(topMover.category)}: <strong>${sign}${topMover.deltaPct}%</strong> vs last mo</span>`);
+    }
+    strip.innerHTML = pills.join('');
+  }
+
+  const upPanel = document.getElementById('upcoming-bills-panel');
+  const upList = document.getElementById('upcoming-bills-list');
+  const upcoming = state.summary.upcomingBills || [];
+  if (upPanel && upList) {
+    upPanel.style.display = upcoming.length > 0 ? 'block' : 'none';
+    upList.innerHTML = upcoming.map((b) => {
+      const dueLabel = b.overdue
+        ? `Overdue (${Math.abs(b.days_until)}d)`
+        : b.days_until === 0
+          ? 'Due today'
+          : `Due in ${b.days_until}d`;
+      return `
+        <div class="txn-item">
+          <div class="txn-left">
+            <div class="txn-icon ${escapeHtml(b.type)}">${SVG_ICONS.Recurring}</div>
+            <div class="txn-info">
+              <div class="txn-memo">${escapeHtml(b.name)}${b.auto_post ? ' <span class="txn-badge">Auto</span>' : ''}</div>
+              <div class="txn-meta">
+                <span class="txn-badge" style="color:${b.overdue ? 'var(--expense)' : 'inherit'};">${dueLabel}</span>
+                <span>${escapeHtml(b.next_run_date)} · ${escapeHtml(b.wallet)}</span>
+              </div>
+            </div>
+          </div>
+          <div class="txn-right">
+            <div class="txn-amount ${escapeHtml(b.type)}">${b.type === 'Expense' ? '-' : '+'}${formatINR(b.amount)}</div>
+            <button type="button" class="btn btn-primary btn-sm btn-upcoming-log" data-id="${b.id}">Log Now</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    upList.querySelectorAll('.btn-upcoming-log').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await api.executeRecurring(Number(btn.dataset.id));
+          await loadAllData();
+        } catch (err) {
+          showToast('!', err.message);
+        }
+      });
+    });
   }
 }
 
@@ -301,7 +363,22 @@ function renderWallets() {
   if (heroEl) heroEl.textContent = mask(totalWalletBal);
 
   const html = activeWallets
-    .map((w) => `
+    .map((w) => {
+      const limit = Number(w.credit_limit || 0);
+      let ccBlock = '';
+      if (limit > 0) {
+        const used = Math.max(0, Number(w.current_balance) < 0 ? Math.abs(Number(w.current_balance)) : Number(w.total_expense || 0));
+        const pct = Math.min(100, Math.round((used / limit) * 1000) / 10);
+        const barCls = pct >= 80 ? 'danger' : pct >= 50 ? 'warn' : '';
+        const cycleInfo = w.due_day ? `Due ${w.due_day}th` : (w.billing_day ? `Bill ${w.billing_day}th` : '');
+        ccBlock = `
+          <div class="cc-util-wrap">
+            <div class="cc-util-meta tabular"><span>Limit ${mask(limit)} (${pct}%)</span><span>${escapeHtml(cycleInfo)}</span></div>
+            <div class="cc-util-track"><div class="cc-util-fill ${barCls}" style="width:${pct}%;"></div></div>
+          </div>
+        `;
+      }
+      return `
       <div class="wallet-card" data-wallet-id="${w.id}" style="cursor:pointer;">
         <div class="wallet-top">
           <span class="wallet-name">${escapeHtml(w.name)}</span>
@@ -312,8 +389,10 @@ function renderWallets() {
           <span>+${mask(w.total_income)}</span>
           <span>-${mask(w.total_expense)}</span>
         </div>
+        ${ccBlock}
       </div>
-    `)
+    `;
+    })
     .join('');
 
   const dashWalletsEl = document.getElementById('dashboard-wallets');
@@ -422,17 +501,59 @@ function renderQuickChips() {
   });
 }
 
-function renderTxnRow(t) {
+let undoTxnSnapshot = null;
+let undoTimer = null;
+
+function showUndoDelete(txn) {
+  if (!txn) return;
+  undoTxnSnapshot = {
+    date: txn.date,
+    type: txn.type,
+    category: txn.category,
+    amount: txn.amount,
+    currency: txn.currency || state.currency || 'INR',
+    memo: txn.memo || '',
+    notes: txn.notes || '',
+    fee: txn.fee || 0,
+    wallet: txn.wallet,
+    transfer_wallet: txn.transfer_wallet || null
+  };
+  const bar = document.getElementById('undo-snackbar');
+  const msg = document.getElementById('undo-snackbar-msg');
+  if (msg) msg.textContent = `Deleted ${formatINR(txn.amount)} (${txn.category || txn.type})`;
+  if (bar) bar.classList.add('show');
+  if (undoTimer) clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => {
+    bar?.classList.remove('show');
+    undoTxnSnapshot = null;
+  }, 5500);
+}
+window.__showUndoDelete = showUndoDelete;
+
+function updateBulkBarUI() {
+  const bar = document.getElementById('ledger-bulk-bar');
+  const countEl = document.getElementById('bulk-selected-count');
+  const selectedCount = (state.selectedTxnIds && state.selectedTxnIds.size) || 0;
+  if (bar) bar.classList.toggle('open', Boolean(state.bulkMode));
+  if (countEl) countEl.textContent = `${selectedCount} selected`;
+}
+
+function renderTxnRow(t, allowBulk = false) {
   const sign = t.type === 'Expense' ? '-' : t.type === 'Income' ? '+' : '';
   const icon = SVG_ICONS[t.type] || SVG_ICONS.Expense;
   const subText =
     t.type === 'Transfer'
       ? `${escapeHtml(t.wallet)} → ${escapeHtml(t.transfer_wallet || 'Target')}`
       : `${escapeHtml(t.wallet)} · ${escapeHtml(t.category)}`;
+  const checked = allowBulk && state.bulkMode && state.selectedTxnIds?.has(t.id) ? 'checked' : '';
+  const chkHtml = allowBulk && state.bulkMode
+    ? `<input type="checkbox" class="txn-select-chk" data-select-id="${t.id}" ${checked} />`
+    : '';
 
   return `
     <div class="txn-item" data-txn-id="${t.id}">
       <div class="txn-left">
+        ${chkHtml}
         <div class="txn-icon ${escapeHtml(t.type)}">${icon}</div>
         <div class="txn-info">
           <div class="txn-memo">${escapeHtml(t.memo || t.category || 'Transaction')}</div>
@@ -453,12 +574,12 @@ function renderTxnRow(t) {
   `;
 }
 
-function renderTransactionList(txns, grouped = false) {
+function renderTransactionList(txns, grouped = false, allowBulk = false) {
   if (!txns || txns.length === 0) {
     return '<div style="text-align:center; padding:32px 16px; color:var(--text-dim); font-size:13.5px;"><strong>No Record</strong><br/>Tap the + button to add your first record.</div>';
   }
   if (!grouped) {
-    return txns.map(renderTxnRow).join('');
+    return txns.map((t) => renderTxnRow(t, allowBulk)).join('');
   }
   const groups = new Map();
   txns.forEach((t) => {
@@ -480,7 +601,7 @@ function renderTransactionList(txns, grouped = false) {
             <span>${escapeHtml(label)}</span>
             <span class="tabular" style="color:${net >= 0 ? 'var(--income)' : 'var(--expense)'};">${net >= 0 ? '+' : '-'}${formatINR(Math.abs(net))}</span>
           </div>
-          ${items.map(renderTxnRow).join('')}
+          ${items.map((t) => renderTxnRow(t, allowBulk)).join('')}
         </div>
       `;
     })
@@ -488,9 +609,23 @@ function renderTransactionList(txns, grouped = false) {
 }
 
 function bindTxnRowActions(container) {
+  container.querySelectorAll('.txn-select-chk').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      if (!state.selectedTxnIds) state.selectedTxnIds = new Set();
+      const id = Number(chk.dataset.selectId);
+      if (chk.checked) state.selectedTxnIds.add(id);
+      else state.selectedTxnIds.delete(id);
+      updateBulkBarUI();
+    });
+  });
   container.querySelectorAll('.txn-item[data-txn-id]').forEach((row) => {
     row.addEventListener('click', (e) => {
-      if (e.target.closest('.btn-edit-txn, .btn-del-txn')) return;
+      if (e.target.closest('.btn-edit-txn, .btn-del-txn, .txn-select-chk')) return;
+      if (state.bulkMode && container.id === 'all-txn-list') {
+        const chk = row.querySelector('.txn-select-chk');
+        if (chk) { chk.checked = !chk.checked; chk.dispatchEvent(new Event('change')); }
+        return;
+      }
       const txn = state.transactions.find((t) => t.id === Number(row.dataset.txnId));
       if (txn) openTxnDetailModal(txn, loadAllData);
     });
@@ -504,7 +639,10 @@ function bindTxnRowActions(container) {
   container.querySelectorAll('.btn-del-txn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       try {
-        await api.deleteTransaction(Number(btn.dataset.id));
+        const id = Number(btn.dataset.id);
+        const existing = state.transactions.find((t) => t.id === id);
+        await api.deleteTransaction(id);
+        if (existing) showUndoDelete(existing);
         await loadAllData();
       } catch (err) {
         showToast('!', err.message);
@@ -516,10 +654,11 @@ function bindTxnRowActions(container) {
 function renderTransactions() {
   const recentEl = document.getElementById('recent-txn-list');
   const allEl = document.getElementById('all-txn-list');
-  recentEl.innerHTML = renderTransactionList(state.transactions.slice(0, 6), false);
-  allEl.innerHTML = renderTransactionList(state.transactions, true);
+  recentEl.innerHTML = renderTransactionList(state.transactions.slice(0, 6), false, false);
+  allEl.innerHTML = renderTransactionList(state.transactions, true, true);
   bindTxnRowActions(recentEl);
   bindTxnRowActions(allEl);
+  updateBulkBarUI();
 
   const inc = state.transactions.filter((t) => t.type === 'Income').reduce((s, t) => s + Number(t.amount || 0), 0);
   const exp = state.transactions.filter((t) => t.type === 'Expense').reduce((s, t) => s + Number(t.amount || 0), 0);
@@ -813,7 +952,7 @@ function renderRecurring() {
         <div class="txn-left">
           <div class="txn-icon ${escapeHtml(r.type)}">${SVG_ICONS.Recurring}</div>
           <div class="txn-info">
-            <div class="txn-memo">${escapeHtml(r.name)}</div>
+            <div class="txn-memo">${escapeHtml(r.name)}${r.auto_post ? ' <span class="txn-badge">Auto</span>' : ''}</div>
             <div class="txn-meta">
               <span class="txn-badge">${escapeHtml(r.frequency)}</span>
               <span>Next: ${escapeHtml(r.next_run_date)}</span>
@@ -823,7 +962,8 @@ function renderRecurring() {
         </div>
         <div class="txn-right">
           <div class="txn-amount ${escapeHtml(r.type)}">${r.type === 'Expense' ? '-' : '+'}${formatINR(r.amount)}</div>
-          <div style="display:flex; gap:4px; align-items:center;">
+          <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+            <button class="btn btn-secondary btn-sm btn-autopost-rec" data-id="${r.id}" data-active="${r.active ? 1 : 0}" data-auto="${r.auto_post ? 1 : 0}">${r.auto_post ? 'Auto: On' : 'Auto: Off'}</button>
             <button class="btn btn-secondary btn-sm btn-toggle-rec" data-id="${r.id}" data-active="${r.active ? 1 : 0}">${r.active ? 'Pause' : 'Resume'}</button>
             <button class="btn btn-primary btn-sm btn-exec-rec" data-id="${r.id}">Execute</button>
             <button class="btn-icon-sm btn-del-rec" data-id="${r.id}" title="Delete">${SVG_ICONS.Trash}</button>
@@ -841,6 +981,14 @@ function renderRecurring() {
       } catch (err) {
         showToast('!', err.message);
       }
+    });
+  });
+  container.querySelectorAll('.btn-autopost-rec').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const active = btn.dataset.active === '1';
+      const nextAuto = btn.dataset.auto !== '1';
+      await api.toggleRecurring(Number(btn.dataset.id), active, nextAuto);
+      await loadAllData();
     });
   });
   container.querySelectorAll('.btn-toggle-rec').forEach((btn) => {
@@ -885,6 +1033,15 @@ function populateDropdowns() {
     .join('');
   document.getElementById('budget-category').innerHTML = '<option value="Overall">Overall</option>' + expCatOpts;
   document.getElementById('filter-cat').innerHTML = '<option value="">All Categories</option>' + catOpts;
+
+  const tagOpts = (state.tags || []).map((t) => `<option value="${escapeHtml(t.name)}">#${escapeHtml(t.name)}</option>`).join('');
+  ['filter-tag', 'analytics-tag-filter'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const prev = el.value;
+    el.innerHTML = '<option value="">All Tags</option>' + tagOpts;
+    if (prev && (state.tags || []).some((t) => t.name === prev)) el.value = prev;
+  });
 }
 
 function renderTags() {
@@ -935,6 +1092,7 @@ async function applyFilters() {
       type: document.getElementById('filter-type').value,
       wallet: document.getElementById('filter-wallet').value,
       category: document.getElementById('filter-cat').value,
+      tag: document.getElementById('filter-tag')?.value || '',
       from: document.getElementById('filter-from').value,
       to: document.getElementById('filter-to').value,
       limit: 200
@@ -942,6 +1100,40 @@ async function applyFilters() {
     state.transactions = res.transactions || [];
     state.totalTransactions = res.total || state.transactions.length;
     renderTransactions();
+  } catch (err) {
+    showToast('!', err.message);
+  }
+}
+
+function getAnalyticsFilterParams() {
+  const range = state.analyticsRange || 'all';
+  const tag = document.getElementById('analytics-tag-filter')?.value || '';
+  const now = new Date();
+  const fmt = (d) => d.toISOString().slice(0, 10);
+  let from = '';
+  let to = '';
+  if (range === '7d') {
+    from = fmt(new Date(now.getTime() - 6 * 86400000));
+    to = fmt(now);
+  } else if (range === '30d') {
+    from = fmt(new Date(now.getTime() - 29 * 86400000));
+    to = fmt(now);
+  } else if (range === 'month') {
+    from = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    to = fmt(now);
+  } else if (range === 'fy') {
+    const fyStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+    from = `${fyStartYear}-04-01`;
+    to = `${fyStartYear + 1}-03-31`;
+  }
+  return { from, to, tag };
+}
+
+async function refreshAnalyticsSummary() {
+  try {
+    state.summary = await api.getSummary(getAnalyticsFilterParams());
+    renderSummary();
+    renderCharts();
   } catch (err) {
     showToast('!', err.message);
   }
@@ -960,7 +1152,7 @@ async function syncAndLoad() {
 async function loadAllData() {
   try {
     const [summary, txnRes, wallets, categories, budgets, goals, debts, recurring, templates, openConflicts, tags] = await Promise.all([
-      api.getSummary(),
+      api.getSummary(getAnalyticsFilterParams()),
       api.getTransactions({ limit: 200 }),
       api.getWallets(),
       api.getCategories(),
@@ -1013,9 +1205,32 @@ async function loadAllData() {
   }
 }
 
+let liveSyncLabelTimer = null;
+function showLiveSyncStatus(text) {
+  const pill = document.getElementById('btn-sync-pill');
+  const label = document.getElementById('sync-status');
+  if (!pill || !label) return;
+  pill.className = 'sync-pill online syncing-live';
+  label.textContent = text;
+  if (liveSyncLabelTimer) clearTimeout(liveSyncLabelTimer);
+  liveSyncLabelTimer = setTimeout(() => {
+    pill.classList.remove('syncing-live');
+    updateSyncBadge();
+  }, 5000);
+}
+
 function connectSSE() {
   const evtSource = new EventSource('/api/events');
-  evtSource.addEventListener('update', () => {
+  evtSource.addEventListener('update', (e) => {
+    try {
+      const msg = JSON.parse(e.data || '{}');
+      if (msg.event === 'sync_completed' || msg.event === 'sync_applied') {
+        const d = msg.data || {};
+        const total = Number(d.pulled || 0) + Number(d.pushed || 0) + Number(d.applied || 0);
+        const peer = d.peer_name ? ` · ${d.peer_name}` : '';
+        showLiveSyncStatus(total > 0 ? `Synced +${total}${peer}` : `Synced${peer}`);
+      }
+    } catch (_) {}
     loadAllData();
   });
   evtSource.onopen = () => {
@@ -1263,11 +1478,172 @@ window.addEventListener('DOMContentLoaded', () => {
       document.querySelectorAll('[data-stats-tab]').forEach((x) => x.classList.toggle('active', x === b));
       const catPanel = document.getElementById('panel-chart-category');
       const trendPanel = document.getElementById('panel-chart-trend');
+      const nwPanel = document.getElementById('panel-chart-networth');
       const weekPanel = document.getElementById('panel-stats-weekly');
-      if (catPanel) catPanel.style.display = tab === 'weekly' ? 'none' : 'block';
+      if (catPanel) catPanel.style.display = (tab === 'weekly' || tab === 'networth') ? 'none' : 'block';
       if (trendPanel) trendPanel.style.display = tab === 'all' ? 'block' : 'none';
+      if (nwPanel) nwPanel.style.display = tab === 'networth' ? 'block' : 'none';
       if (weekPanel) weekPanel.style.display = tab === 'weekly' ? 'block' : 'none';
       if (tab === 'weekly') renderWeeklyStats();
+      if (tab === 'networth' || tab === 'all' || tab === 'category') renderCharts();
+    });
+  });
+
+  document.querySelectorAll('[data-analytics-range]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.analyticsRange = btn.dataset.analyticsRange;
+      document.querySelectorAll('[data-analytics-range]').forEach((b) => b.classList.toggle('active', b === btn));
+      refreshAnalyticsSummary();
+    });
+  });
+  document.getElementById('analytics-tag-filter')?.addEventListener('change', refreshAnalyticsSummary);
+
+  document.getElementById('btn-process-due-bills')?.addEventListener('click', async () => {
+    try {
+      const res = await api.processDueRecurring();
+      if (res.postedCount > 0) {
+        showToast('✓', `Auto-posted ${res.postedCount} due bill(s)`);
+      } else {
+        showToast('ℹ', 'No due auto-post bills right now');
+      }
+      await loadAllData();
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
+
+  document.getElementById('btn-export-pdf')?.addEventListener('click', () => {
+    const sum = state.summary || {};
+    const ins = sum.insights || {};
+    const wallets = (state.wallets || []).filter((w) => !w.archived);
+    const cats = (sum.byCategory || []).slice(0, 12);
+    const txns = (state.transactions || []).slice(0, 100);
+    const rangeLabel = (state.analyticsRange || 'all').toUpperCase();
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>RupeeTrack Financial Statement</title><style>
+      body{font-family:system-ui,-apple-system,sans-serif;color:#0f172a;margin:28px;font-size:13px;}
+      h1{margin:0 0 4px;font-size:22px;} .sub{color:#64748b;margin-bottom:20px;}
+      .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px;}
+      .card{border:1px solid #cbd5e1;border-radius:8px;padding:12px;} .lbl{font-size:11px;color:#64748b;text-transform:uppercase;}
+      .val{font-size:18px;font-weight:700;margin-top:4px;} .inc{color:#059669;} .exp{color:#e11d48;}
+      h2{font-size:15px;margin:20px 0 8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px;}
+      table{width:100%;border-collapse:collapse;font-size:12px;} th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #e2e8f0;}
+      th{background:#f8fafc;color:#475569;} .r{text-align:right;font-variant-numeric:tabular-nums;}
+      @media print{body{margin:12px;}}
+    </style></head><body>
+      <h1>RupeeTrack — Financial Statement</h1>
+      <div class="sub">Generated ${escapeHtml(new Date().toLocaleString('en-IN'))} · Scope: ${escapeHtml(rangeLabel)}</div>
+      <div class="grid">
+        <div class="card"><div class="lbl">Net Balance</div><div class="val">${escapeHtml(formatINR(sum.netBalance || 0))}</div></div>
+        <div class="card"><div class="lbl">Total Income</div><div class="val inc">+${escapeHtml(formatINR(sum.totalIncome || 0))}</div></div>
+        <div class="card"><div class="lbl">Total Expense</div><div class="val exp">-${escapeHtml(formatINR(sum.totalExpense || 0))}</div></div>
+        <div class="card"><div class="lbl">Daily Burn / Savings</div><div class="val">${escapeHtml(formatINR(ins.dailyBurnRate || 0))}/d · ${ins.savingsRatePct ?? 0}%</div></div>
+      </div>
+      <h2>Wallets &amp; Balances</h2>
+      <table><thead><tr><th>Wallet</th><th class="r">Income</th><th class="r">Expense</th><th class="r">Current Balance</th></tr></thead><tbody>
+        ${wallets.map((w) => `<tr><td>${escapeHtml(w.name)}</td><td class="r">${escapeHtml(formatINR(w.total_income))}</td><td class="r">${escapeHtml(formatINR(w.total_expense))}</td><td class="r"><strong>${escapeHtml(formatINR(w.current_balance))}</strong></td></tr>`).join('')}
+      </tbody></table>
+      <h2>Spending by Category</h2>
+      <table><thead><tr><th>Category</th><th class="r">Count</th><th class="r">Total</th></tr></thead><tbody>
+        ${cats.map((c) => `<tr><td>${escapeHtml(c.category)}</td><td class="r">${c.count}</td><td class="r">${escapeHtml(formatINR(c.total))}</td></tr>`).join('')}
+      </tbody></table>
+      <h2>Recent Transactions (${txns.length})</h2>
+      <table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Wallet</th><th>Description</th><th class="r">Amount</th></tr></thead><tbody>
+        ${txns.map((t) => `<tr><td>${escapeHtml(String(t.date || '').slice(0, 10))}</td><td>${escapeHtml(t.type)}</td><td>${escapeHtml(t.category)}</td><td>${escapeHtml(t.wallet)}</td><td>${escapeHtml(t.memo || '')}</td><td class="r">${escapeHtml(formatINR(t.amount))}</td></tr>`).join('')}
+      </tbody></table>
+      <script>window.onload = function(){ window.print(); };</script>
+    </body></html>`;
+    const win = window.open('', '_blank', 'width=920,height=740');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+    } else {
+      window.print();
+    }
+  });
+
+  // Undo delete action
+  document.getElementById('btn-undo-delete')?.addEventListener('click', async () => {
+    if (!undoTxnSnapshot) return;
+    const snap = undoTxnSnapshot;
+    undoTxnSnapshot = null;
+    document.getElementById('undo-snackbar')?.classList.remove('show');
+    try {
+      await api.createTransaction(snap);
+      await loadAllData();
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
+
+  // Bulk Ledger Actions
+  document.getElementById('btn-ledger-select')?.addEventListener('click', () => {
+    state.bulkMode = !state.bulkMode;
+    state.selectedTxnIds = new Set();
+    renderTransactions();
+  });
+  document.getElementById('btn-bulk-cancel')?.addEventListener('click', () => {
+    state.bulkMode = false;
+    state.selectedTxnIds = new Set();
+    renderTransactions();
+  });
+  document.getElementById('btn-bulk-select-all')?.addEventListener('click', () => {
+    if (!state.selectedTxnIds) state.selectedTxnIds = new Set();
+    if (state.selectedTxnIds.size === state.transactions.length) {
+      state.selectedTxnIds.clear();
+    } else {
+      state.transactions.forEach((t) => state.selectedTxnIds.add(t.id));
+    }
+    renderTransactions();
+  });
+  document.getElementById('btn-bulk-delete')?.addEventListener('click', async () => {
+    const ids = Array.from(state.selectedTxnIds || []);
+    if (ids.length === 0) return;
+    try {
+      await api.bulkTransactions({ action: 'delete', ids });
+      state.bulkMode = false;
+      state.selectedTxnIds = new Set();
+      await loadAllData();
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
+  document.getElementById('btn-bulk-category')?.addEventListener('click', () => {
+    const ids = Array.from(state.selectedTxnIds || []);
+    if (ids.length === 0) return;
+    const cats = getOrderedCategories();
+    openOptionPicker({
+      title: `Set Category (${ids.length} selected)`,
+      options: cats.map((c) => ({ value: c.name, label: c.label })),
+      onSelect: async (catName) => {
+        try {
+          await api.bulkTransactions({ action: 'category', ids, category: catName });
+          state.bulkMode = false;
+          state.selectedTxnIds = new Set();
+          await loadAllData();
+        } catch (err) { showToast('!', err.message); }
+      }
+    });
+  });
+  document.getElementById('btn-bulk-tag')?.addEventListener('click', () => {
+    const ids = Array.from(state.selectedTxnIds || []);
+    if (ids.length === 0) return;
+    const tags = state.tags || [];
+    if (tags.length === 0) {
+      showToast('!', 'Create a tag first in Budgets & Goals → Tags');
+      return;
+    }
+    openOptionPicker({
+      title: `Add Tag (${ids.length} selected)`,
+      options: tags.map((tagItem) => ({ value: tagItem.name, label: '#' + tagItem.name })),
+      onSelect: async (tagName) => {
+        try {
+          await api.bulkTransactions({ action: 'tag', ids, tag: tagName });
+          state.bulkMode = false;
+          state.selectedTxnIds = new Set();
+          await loadAllData();
+        } catch (err) { showToast('!', err.message); }
+      }
     });
   });
 
@@ -1335,6 +1711,116 @@ window.addEventListener('DOMContentLoaded', () => {
   if (localStorage.getItem('mm_passcode')) {
     openModal('passcode-lock-overlay');
   }
+
+  // Auto-Lock Idle Timeout & Android Biometric Unlock
+  const autoLockSub = document.getElementById('settings-autolock-sub');
+  const syncAutoLockSub = () => {
+    const mins = Number(localStorage.getItem('mm_autolock_mins') || 0);
+    if (autoLockSub) autoLockSub.textContent = mins > 0 ? `${mins} min` : 'Off';
+  };
+  syncAutoLockSub();
+  document.getElementById('btn-settings-autolock')?.addEventListener('click', () => {
+    const cur = String(localStorage.getItem('mm_autolock_mins') || '0');
+    openOptionPicker({
+      title: 'Auto-Lock After Idle',
+      selected: cur,
+      options: [
+        { value: '0', label: 'Off' },
+        { value: '1', label: '1 minute' },
+        { value: '5', label: '5 minutes' },
+        { value: '15', label: '15 minutes' }
+      ],
+      onSelect: (val) => {
+        localStorage.setItem('mm_autolock_mins', val);
+        syncAutoLockSub();
+      }
+    });
+  });
+
+  let lastUserActivity = Date.now();
+  ['click', 'keydown', 'touchstart', 'mousemove'].forEach((ev) => {
+    window.addEventListener(ev, () => { lastUserActivity = Date.now(); }, { passive: true });
+  });
+  setInterval(() => {
+    const mins = Number(localStorage.getItem('mm_autolock_mins') || 0);
+    if (mins > 0 && localStorage.getItem('mm_passcode')) {
+      const overlay = document.getElementById('passcode-lock-overlay');
+      if (overlay && !overlay.classList.contains('open') && Date.now() - lastUserActivity >= mins * 60 * 1000) {
+        openModal('passcode-lock-overlay');
+      }
+    }
+  }, 15000);
+
+  const bioSub = document.getElementById('settings-biometric-sub');
+  const bioBtn = document.getElementById('btn-unlock-biometric');
+  const hasNativeBiometric = () => Boolean(window.RupeeTrackBiometric && typeof window.RupeeTrackBiometric.isAvailable === 'function' && window.RupeeTrackBiometric.isAvailable());
+  const syncBioUI = () => {
+    const enabled = localStorage.getItem('mm_biometric') === '1';
+    if (bioSub) bioSub.textContent = enabled ? 'Enabled' : (hasNativeBiometric() ? 'Off' : 'Off (Android)');
+    if (bioBtn) bioBtn.style.display = (enabled && hasNativeBiometric()) ? 'block' : 'none';
+  };
+  syncBioUI();
+  window.__onBiometricResult = (ok) => {
+    if (ok) {
+      closeModal('passcode-lock-overlay');
+      lastUserActivity = Date.now();
+    }
+  };
+  document.getElementById('btn-settings-biometric')?.addEventListener('click', () => {
+    if (!hasNativeBiometric()) {
+      showToast('ℹ', 'Biometric unlock is available on Android devices with fingerprint/face hardware');
+      return;
+    }
+    const next = localStorage.getItem('mm_biometric') === '1' ? '0' : '1';
+    localStorage.setItem('mm_biometric', next);
+    syncBioUI();
+  });
+  bioBtn?.addEventListener('click', () => {
+    if (hasNativeBiometric()) window.RupeeTrackBiometric.authenticate();
+  });
+  if (localStorage.getItem('mm_passcode') && localStorage.getItem('mm_biometric') === '1' && hasNativeBiometric()) {
+    setTimeout(() => window.RupeeTrackBiometric.authenticate(), 250);
+  }
+
+  // Custom Auto-Backup Folder (Syncthing / Drive / Dropbox ready)
+  const backupDirSub = document.getElementById('settings-backup-dir-sub');
+  const refreshBackupDirLabel = async () => {
+    try {
+      const settings = await api.getSettings();
+      if (backupDirSub) {
+        backupDirSub.textContent = settings.auto_backup_dir
+          ? settings.auto_backup_dir
+          : 'Default app folder (Syncthing / Drive ready)';
+      }
+      const inp = document.getElementById('backup-dir-input');
+      if (inp && settings.auto_backup_dir) inp.value = settings.auto_backup_dir;
+    } catch (_) {}
+  };
+  refreshBackupDirLabel();
+  document.getElementById('btn-settings-backup-dir')?.addEventListener('click', async () => {
+    await refreshBackupDirLabel();
+    openModal('modal-backup-dir');
+  });
+  document.getElementById('btn-save-backup-dir')?.addEventListener('click', async () => {
+    const dirPath = (document.getElementById('backup-dir-input')?.value || '').trim();
+    try {
+      await api.updateSettings({ auto_backup_dir: dirPath });
+      closeModal('modal-backup-dir');
+      await refreshBackupDirLabel();
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
+
+  // Android Share-Target SMS hook & Tauri Tray New Entry hook
+  window.__handleSharedSms = (text) => {
+    if (!text) return;
+    openTxnModal('Expense');
+    applyParsedSmsToModal(text);
+  };
+  window.__openQuickNewEntry = () => {
+    openTxnModal('Expense');
+  };
   document.getElementById('btn-unlock-passcode')?.addEventListener('click', () => {
     const val = (document.getElementById('unlock-passcode-input')?.value || '').trim();
     if (val === localStorage.getItem('mm_passcode')) {
@@ -1370,7 +1856,7 @@ window.addEventListener('DOMContentLoaded', () => {
     } else if (status === 'error') {
       updateInProgress = false;
       setUpdateButtonsDisabled(false);
-      setUpdateStatus('Version 1.0.1 — Tap to retry', 'Update App');
+      setUpdateStatus('Version 1.1.0 — Tap to retry', 'Update App');
       showToast('!', message || 'Update download failed');
     }
   };
@@ -1388,8 +1874,8 @@ window.addEventListener('DOMContentLoaded', () => {
         if (!resp.ok) throw new Error(`Check failed (${resp.status})`);
         const rel = await resp.json();
         const apk = (rel.assets || []).find((a) => /\.apk$/i.test(a.name));
-        const latest = rel.tag_name || 'v1.0.1';
-        const cur = '1.0.1';
+        const latest = rel.tag_name || 'v1.1.0';
+        const cur = '1.1.0';
         const a = String(latest).replace(/^v/i, '').split('.').map(Number);
         const b = cur.split('.').map(Number);
         const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
@@ -1445,7 +1931,7 @@ window.addEventListener('DOMContentLoaded', () => {
         updateInProgress = false;
       }
     } catch (err) {
-      setUpdateStatus('Version 1.0.1 — Tap to check & auto-install', 'Update App');
+      setUpdateStatus('Version 1.1.0 — Tap to check & auto-install', 'Update App');
       showToast('!', err.message || 'Unable to update right now');
       updateInProgress = false;
     } finally {
@@ -1457,6 +1943,34 @@ window.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btn-check-updates')?.addEventListener('click', runAutoUpdate);
   document.getElementById('btn-sidebar-update')?.addEventListener('click', runAutoUpdate);
+
+  // Silent startup update check badge (like VS Code)
+  setTimeout(async () => {
+    try {
+      let info;
+      if (isCapacitorNative()) {
+        const resp = await fetch('https://api.github.com/repos/nhiteshbohra/expense_tracker/releases/latest');
+        if (!resp.ok) return;
+        const rel = await resp.json();
+        const latest = rel.tag_name || 'v1.1.0';
+        const cur = '1.1.0';
+        const a = String(latest).replace(/^v/i, '').split('.').map(Number);
+        const b = cur.split('.').map(Number);
+        const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+        info = { updateAvailable: newer, latestVersion: latest };
+      } else {
+        const resp = await fetch('/api/app/update-check');
+        if (!resp.ok) return;
+        info = await resp.json();
+      }
+      if (info && info.updateAvailable) {
+        const sub = document.getElementById('settings-update-sub');
+        const sideLbl = document.getElementById('sidebar-update-label');
+        if (sub) sub.innerHTML = `Update ${escapeHtml(info.latestVersion)} ready <span class="update-badge-dot"></span>`;
+        if (sideLbl) sideLbl.innerHTML = `Update ${escapeHtml(info.latestVersion)} <span class="update-badge-dot"></span>`;
+      }
+    } catch (_) {}
+  }, 3000);
 
   document.getElementById('btn-txn-add-preset')?.addEventListener('click', () => openTemplateModal());
   document.getElementById('btn-open-new-preset')?.addEventListener('click', () => openTemplateModal());
@@ -2049,7 +2563,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  ['search-input', 'filter-type', 'filter-wallet', 'filter-cat', 'filter-from', 'filter-to'].forEach((id) => {
+  ['search-input', 'filter-type', 'filter-wallet', 'filter-cat', 'filter-tag', 'filter-from', 'filter-to'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener(id === 'search-input' ? 'input' : 'change', applyFilters);
   });
@@ -2060,6 +2574,7 @@ window.addEventListener('DOMContentLoaded', () => {
         type: document.getElementById('filter-type').value,
         wallet: document.getElementById('filter-wallet').value,
         category: document.getElementById('filter-cat').value,
+        tag: document.getElementById('filter-tag')?.value || '',
         from: document.getElementById('filter-from').value,
         to: document.getElementById('filter-to').value,
         offset: state.transactions.length,
@@ -2074,8 +2589,9 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
   document.getElementById('btn-clear-filters').addEventListener('click', () => {
-    ['search-input', 'filter-type', 'filter-wallet', 'filter-cat', 'filter-from', 'filter-to'].forEach((id) => {
-      document.getElementById(id).value = '';
+    ['search-input', 'filter-type', 'filter-wallet', 'filter-cat', 'filter-tag', 'filter-from', 'filter-to'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
     });
     applyFilters();
   });

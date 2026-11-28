@@ -5,10 +5,12 @@ const { toIsoDate } = require('../utils/dateUtils');
 const { VALID_TRANSACTION_TYPES, DEFAULT_CURRENCY } = require('../config/constants');
 const { createTransactionModel } = require('../models/transactionModel');
 const { createWalletModel } = require('../models/walletModel');
+const { createDebtModel } = require('../models/debtModel');
 
 function createTransactionService(db) {
   const transactionModel = createTransactionModel(db);
   const walletModel = createWalletModel(db);
+  const debtModel = createDebtModel(db);
 
   function validateTransactionInput(payload, { isUpdate = false } = {}) {
     const type = payload.type !== undefined ? String(payload.type).trim() : '';
@@ -129,6 +131,7 @@ function createTransactionService(db) {
 
     const category = clean(query.category);
     const wallet = clean(query.wallet);
+    const tag = clean(query.tag);
     const search =
       query.search !== undefined && query.search !== null && String(query.search) !== ''
         ? String(query.search)
@@ -186,6 +189,7 @@ function createTransactionService(db) {
       from,
       to,
       search,
+      tag,
       limit,
       offset
     });
@@ -194,6 +198,113 @@ function createTransactionService(db) {
   function create(payload = {}) {
     const validated = validateTransactionInput(payload, { isUpdate: false });
     return transactionModel.create(validated);
+  }
+
+  function createSplitExpense(payload = {}) {
+    const totalAmount = Number(payload.total_amount ?? payload.amount);
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      throw new AppError('total_amount must be a positive number', 400, 'INVALID_AMOUNT');
+    }
+
+    const split = payload.split || {};
+    const person = String(split.person || payload.person || '').trim();
+    if (!person) {
+      throw new AppError('Split person name is required', 400, 'INVALID_NAME');
+    }
+
+    let myShare = Number(split.my_share ?? payload.my_share);
+    const splitWays = Number(split.ways ?? payload.ways);
+    if ((!Number.isFinite(myShare) || myShare <= 0) && Number.isFinite(splitWays) && splitWays >= 2) {
+      myShare = Math.round((totalAmount / splitWays) * 100) / 100;
+    }
+    if (!Number.isFinite(myShare) || myShare <= 0 || myShare >= totalAmount) {
+      throw new AppError('my_share must be greater than 0 and less than total_amount', 400, 'INVALID_SPLIT');
+    }
+
+    const lentAmount = Math.round((totalAmount - myShare) * 100) / 100;
+    const baseMemo = payload.memo !== undefined && payload.memo !== null ? String(payload.memo).trim() : '';
+    const splitMemo = baseMemo ? `${baseMemo} (Split w/ ${person})` : `Split bill with ${person}`;
+    const validated = validateTransactionInput(
+      { ...payload, type: 'Expense', amount: myShare, memo: splitMemo },
+      { isUpdate: false }
+    );
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const transaction = transactionModel.create(validated);
+      const debt = debtModel.create({
+        person,
+        type: 'Lent',
+        amount: lentAmount,
+        due_date: split.due_date || null,
+        note: split.note || `Split from ${validated.category}: ${baseMemo || 'Shared expense'} (Total ${totalAmount})`
+      });
+      db.exec('COMMIT');
+      return { transaction, debt, total_amount: totalAmount, my_share: myShare, lent_amount: lentAmount };
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch (_) {}
+      throw err;
+    }
+  }
+
+  function bulkAction({ action, ids, category, tag } = {}) {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      throw new AppError('ids must be a non-empty array', 400, 'INVALID_INPUT');
+    }
+    const cleanIds = [...new Set(ids.map((n) => parseInt(n, 10)).filter((n) => Number.isInteger(n) && n > 0))];
+    if (cleanIds.length === 0) {
+      throw new AppError('No valid transaction ids provided', 400, 'INVALID_ID');
+    }
+
+    if (!['delete', 'category', 'tag'].includes(action)) {
+      throw new AppError('action must be delete, category, or tag', 400, 'INVALID_ACTION');
+    }
+    if (action === 'category' && (!category || !String(category).trim())) {
+      throw new AppError('category is required for bulk category update', 400, 'INVALID_CATEGORY');
+    }
+    if (action === 'tag' && (!tag || !String(tag).replace(/^#/, '').trim())) {
+      throw new AppError('tag is required for bulk tag action', 400, 'INVALID_TAG');
+    }
+
+    let affected = 0;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (action === 'delete') {
+        for (const id of cleanIds) {
+          if (transactionModel.remove(id)) affected += 1;
+        }
+      } else if (action === 'category') {
+        const nextCat = String(category).trim();
+        for (const id of cleanIds) {
+          const existing = transactionModel.findById(id);
+          if (!existing || existing.type === 'Transfer') continue;
+          transactionModel.update(id, { ...existing, category: nextCat });
+          affected += 1;
+        }
+      } else if (action === 'tag') {
+        const cleanTag = String(tag).replace(/^#/, '').trim();
+        const now = new Date().toISOString();
+        db.prepare('INSERT OR IGNORE INTO tags (name, color, created_at) VALUES (?, ?, ?)').run(cleanTag, '#059669', now);
+        const tagRow = db.prepare('SELECT id FROM tags WHERE LOWER(name) = LOWER(?)').get(cleanTag);
+        const linkStmt = db.prepare('INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)');
+        for (const id of cleanIds) {
+          const existing = transactionModel.findById(id);
+          if (!existing) continue;
+          if (tagRow) linkStmt.run(id, tagRow.id);
+          const tagToken = `#${cleanTag}`;
+          if (!String(existing.memo || '').toLowerCase().includes(tagToken.toLowerCase())) {
+            const nextMemo = `${existing.memo ? `${existing.memo} ` : ''}${tagToken}`.trim();
+            transactionModel.update(id, { ...existing, memo: nextMemo });
+          }
+          affected += 1;
+        }
+      }
+      db.exec('COMMIT');
+      return { ok: true, action, affected };
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch (_) {}
+      throw err;
+    }
   }
 
   function update(id, payload = {}) {
@@ -229,6 +340,8 @@ function createTransactionService(db) {
   return {
     list,
     create,
+    createSplitExpense,
+    bulkAction,
     update,
     remove
   };

@@ -54,6 +54,9 @@ function createSchema(db) {
       initial_paise      INTEGER NOT NULL DEFAULT 0,
       exclude_from_total INTEGER NOT NULL DEFAULT 0,
       archived           INTEGER NOT NULL DEFAULT 0,
+      credit_limit       REAL NOT NULL DEFAULT 0.0,
+      billing_day        INTEGER DEFAULT NULL,
+      due_day            INTEGER DEFAULT NULL,
       created_at         INTEGER NOT NULL DEFAULT (strftime('%s','now'))
     );
 
@@ -87,6 +90,7 @@ function createSchema(db) {
       frequency     TEXT NOT NULL CHECK(frequency IN ('daily', 'weekly', 'monthly', 'yearly')),
       next_run_date TEXT NOT NULL,
       active        INTEGER NOT NULL DEFAULT 1,
+      auto_post     INTEGER NOT NULL DEFAULT 0,
       last_run_date TEXT,
       created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
     );
@@ -400,8 +404,12 @@ function migrateDatabase(db) {
   addColumnIfMissing(db, 'transactions', 'receipt_image', 'TEXT DEFAULT NULL');
   addColumnIfMissing(db, 'wallets', 'archived', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'wallets', 'initial_paise', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'wallets', 'credit_limit', 'REAL NOT NULL DEFAULT 0.0');
+  addColumnIfMissing(db, 'wallets', 'billing_day', 'INTEGER DEFAULT NULL');
+  addColumnIfMissing(db, 'wallets', 'due_day', 'INTEGER DEFAULT NULL');
   addColumnIfMissing(db, 'budgets', 'limit_paise', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'recurring', 'amount_paise', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'recurring', 'auto_post', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'debts', 'amount_paise', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'debts', 'paid_paise', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'goals', 'target_paise', 'INTEGER NOT NULL DEFAULT 0');

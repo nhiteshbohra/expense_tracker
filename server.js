@@ -7,6 +7,7 @@ const { createApp } = require('./src/app');
 const { createDiscoveryService } = require('./src/services/discoveryService');
 const { syncWithPeer } = require('./src/services/syncEngineService');
 const { runDailyAutoBackup } = require('./src/services/backupService');
+const { createRecurringService } = require('./src/services/recurringService');
 
 function getLocalIp() {
   const nets = os.networkInterfaces();
@@ -69,6 +70,19 @@ function startServer({
       if (backupTimer.unref) backupTimer.unref();
       server.once('close', () => clearInterval(backupTimer));
     }
+
+    // Auto-post due recurring bills on startup and every hour
+    const recurringSvc = createRecurringService(db);
+    try {
+      recurringSvc.processDueAutoPost();
+    } catch (_) {}
+    const recurringTimer = setInterval(() => {
+      try {
+        recurringSvc.processDueAutoPost();
+      } catch (_) {}
+    }, 60 * 60 * 1000);
+    if (recurringTimer.unref) recurringTimer.unref();
+    server.once('close', () => clearInterval(recurringTimer));
   });
 
   let shuttingDown = false;

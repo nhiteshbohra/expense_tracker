@@ -4,6 +4,7 @@ import { state } from './state.js';
 
 let categoryChartInstance = null;
 let trendChartInstance = null;
+let netWorthChartInstance = null;
 
 const CAT_COLORS = {
   Food: '#f59e0b',
@@ -75,6 +76,44 @@ export function renderCharts() {
         datasets: [
           { label: 'Income', data: incomeData, backgroundColor: '#059669', borderRadius: 4 },
           { label: 'Expense', data: expenseData, backgroundColor: '#e11d48', borderRadius: 4 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { grid: { display: false }, ticks: { color: tickColor } },
+          y: { grid: { color: gridColor }, ticks: { color: tickColor } }
+        },
+        plugins: {
+          legend: { labels: { color: tickColor, boxWidth: 10, font: { family: 'Plus Jakarta Sans', size: 12 } } }
+        }
+      }
+    });
+  }
+
+  const nwCtx = document.getElementById('netWorthChart');
+  if (nwCtx) {
+    const nwTrend = (state.summary.insights && state.summary.insights.netWorthTrend) || [];
+    const months = nwTrend.map((m) => m.month);
+    const values = nwTrend.map((m) => m.netWorth);
+
+    if (netWorthChartInstance) netWorthChartInstance.destroy();
+    netWorthChartInstance = new window.Chart(nwCtx, {
+      type: 'line',
+      data: {
+        labels: months,
+        datasets: [
+          {
+            label: 'Net Worth',
+            data: values,
+            borderColor: '#3b82f6',
+            backgroundColor: isDark ? 'rgba(59,130,246,0.18)' : 'rgba(59,130,246,0.12)',
+            fill: true,
+            tension: 0.35,
+            pointRadius: 3.5,
+            borderWidth: 2.5
+          }
         ]
       },
       options: {

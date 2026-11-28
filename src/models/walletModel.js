@@ -86,18 +86,22 @@ function createWalletModel(db) {
     );
   }
 
-  function create({ name, color, icon, initial_balance, exclude_from_total }) {
+  function create({ name, color, icon, initial_balance, exclude_from_total, credit_limit = 0, billing_day = null, due_day = null }) {
     const info = db
       .prepare(
-        `INSERT INTO wallets (name, color, icon, initial_balance, exclude_from_total)
-         VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO wallets (name, color, icon, initial_balance, initial_paise, exclude_from_total, credit_limit, billing_day, due_day)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         name,
         color || '#8b5cf6',
         icon || 'wallet',
         initial_balance !== undefined ? initial_balance : 0.0,
-        exclude_from_total ? 1 : 0
+        Math.round(Number(initial_balance || 0) * 100),
+        exclude_from_total ? 1 : 0,
+        Number(credit_limit || 0),
+        billing_day ? Number(billing_day) : null,
+        due_day ? Number(due_day) : null
       );
     return findByIdWithBalance(info.lastInsertRowid);
   }
@@ -116,14 +120,27 @@ function createWalletModel(db) {
     return findByName(name);
   }
 
-  function update(id, { name, color, icon, initial_balance, exclude_from_total, archived = 0 }) {
+  function update(id, { name, color, icon, initial_balance, exclude_from_total, archived = 0, credit_limit = 0, billing_day = null, due_day = null }) {
     const info = db
       .prepare(
         `UPDATE wallets
-         SET name = ?, color = ?, icon = ?, initial_balance = ?, exclude_from_total = ?, archived = ?
+         SET name = ?, color = ?, icon = ?, initial_balance = ?, initial_paise = ?, exclude_from_total = ?, archived = ?,
+             credit_limit = ?, billing_day = ?, due_day = ?
          WHERE id = ?`
       )
-      .run(name, color, icon, initial_balance, exclude_from_total ? 1 : 0, archived ? 1 : 0, id);
+      .run(
+        name,
+        color,
+        icon,
+        initial_balance,
+        Math.round(Number(initial_balance || 0) * 100),
+        exclude_from_total ? 1 : 0,
+        archived ? 1 : 0,
+        Number(credit_limit || 0),
+        billing_day ? Number(billing_day) : null,
+        due_day ? Number(due_day) : null,
+        id
+      );
     if (info.changes === 0) return null;
     return findByIdWithBalance(id);
   }

@@ -58,3 +58,12 @@
 ### In-App Auto-Updater (`/api/app`)
 - `GET /api/app/update-check` — Checks latest GitHub Release (`nhiteshbohra/expense_tracker`), compares semver against `package.json` version, and returns `{ currentVersion, latestVersion, updateAvailable, releaseUrl, assetName, downloadUrl, platform }`.
 - `POST /api/app/apply-update` — Validates GitHub release download URL (`{ downloadUrl, assetName }`), downloads the platform package (`.deb`, `.AppImage`, or `.exe`), launches the automated install & relaunch sequence (`pkexec apt-get install` / atomic AppImage swap / silent NSIS `/S`), schedules graceful app exit, and returns `{ status: 'installing_and_restarting', platform, format, path }`.
+
+### v1.1.0 Productivity, Insights & Automation Endpoints
+- `POST /api/transactions/split` — Atomically logs the user's Expense (`my_share`) and creates a `Lent` Debt record for the remaining share (`total_amount - my_share`) under `split.person`.
+- `POST /api/transactions/bulk` — Executes atomic bulk actions (`delete`, `category`, `tag`) across an array of transaction `ids`.
+- `GET /api/transactions?tag=<name>` & `GET /api/summary?from=&to=&tag=` — Supports tag-based filtering and returns rich `insights` (MoM spend delta, daily burn rate, projected month-end spend, savings rate, top movers, 6-month `netWorthTrend`) and `upcomingBills`.
+- `GET /api/recurring/upcoming?days=3` — Returns active recurring bills due within the next `days` days (including overdue bills).
+- `POST /api/recurring/process-due` — Idempotently auto-posts all due active recurring schedules where `auto_post = 1`.
+- `POST/PUT /api/wallets` — Supports optional credit card fields (`credit_limit`, `billing_day`, `due_day`).
+- `PUT /api/settings` — Supports `auto_backup_dir` to direct encrypted `.mmbak` backups to a custom local/Syncthing/Drive folder.

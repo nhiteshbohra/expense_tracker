@@ -154,7 +154,15 @@ async function withNativeFallback(fnName, remoteFn, ...args) {
 }
 
 export const api = {
-  getSummary: () => withNativeFallback('getSummary', () => rawFetch('/api/summary')),
+  getSummary: (params = {}) =>
+    withNativeFallback('getSummary', (p) => {
+      const qs = new URLSearchParams();
+      Object.entries(p || {}).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== '') qs.set(k, v);
+      });
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return rawFetch(`/api/summary${suffix}`);
+    }, params),
   getTransactions: (params = {}) =>
     withNativeFallback('getTransactions', (p) => {
       const qs = new URLSearchParams();
@@ -166,6 +174,20 @@ export const api = {
   createTransaction: (payload) =>
     withNativeFallback('createTransaction', (p) =>
       mutate('/api/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
+  createSplitExpense: (payload) =>
+    withNativeFallback('createSplitExpense', (p) =>
+      mutate('/api/transactions/split', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
+  bulkTransactions: (payload) =>
+    withNativeFallback('bulkTransactions', (p) =>
+      mutate('/api/transactions/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(p)
@@ -268,6 +290,10 @@ export const api = {
   deleteDebt: (id) => withNativeFallback('deleteDebt', (i) => mutate(`/api/debts/${i}`, { method: 'DELETE' }), id),
 
   getRecurring: () => withNativeFallback('getRecurring', () => rawFetch('/api/recurring')),
+  getUpcomingRecurring: (days = 3) =>
+    withNativeFallback('getUpcomingRecurring', (d) => rawFetch(`/api/recurring/upcoming?days=${encodeURIComponent(d)}`), days),
+  processDueRecurring: () =>
+    withNativeFallback('processDueRecurring', () => rawFetch('/api/recurring/process-due', { method: 'POST' })),
   createRecurring: (payload) =>
     withNativeFallback('createRecurring', (p) =>
       mutate('/api/recurring', {
@@ -278,13 +304,13 @@ export const api = {
   executeRecurring: (id) =>
     withNativeFallback('executeRecurring', (i) =>
       mutate(`/api/recurring/${i}/execute`, { method: 'POST' }), id),
-  toggleRecurring: (id, active) =>
-    withNativeFallback('toggleRecurring', (i, a) =>
+  toggleRecurring: (id, active, auto_post) =>
+    withNativeFallback('toggleRecurring', (i, a, ap) =>
       mutate(`/api/recurring/${i}/toggle`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ active: a })
-      }), id, active),
+        body: JSON.stringify(ap !== undefined ? { active: a, auto_post: ap } : { active: a })
+      }), id, active, auto_post),
   deleteRecurring: (id) => withNativeFallback('deleteRecurring', (i) => mutate(`/api/recurring/${i}`, { method: 'DELETE' }), id),
 
   getTemplates: () => withNativeFallback('getTemplates', () => rawFetch('/api/templates')),

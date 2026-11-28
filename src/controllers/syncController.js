@@ -142,8 +142,9 @@ function createSyncController({ db, sseService }) {
   });
 
   const triggerSyncWithPeer = asyncHandler(async (req, res) => {
+    const peer = db.prepare('SELECT device_name FROM devices WHERE device_id = ?').get(req.params.deviceId);
     const result = await syncEngineService.syncWithPeer(db, req.params.deviceId);
-    sseService.broadcast('sync_completed', result);
+    sseService.broadcast('sync_completed', { ...result, peer_name: peer ? peer.device_name : 'Peer' });
     res.json({ ok: true, ...result });
   });
 
@@ -163,7 +164,7 @@ function createSyncController({ db, sseService }) {
       INSERT INTO sync_sessions (session_id, peer_device_id, started_at, ended_at, pulled_count, pushed_count, conflicts_count, status)
       VALUES (?, ?, ?, ?, ?, ?, 0, 'Success')
     `).run(sessionId, device_id, now, now, Number(pulled) || 0, Number(pushed) || 0);
-    sseService.broadcast('sync_completed', { device_id, pulled, pushed });
+    sseService.broadcast('sync_completed', { device_id, peer_name: peer.device_name, pulled, pushed });
     res.json({ ok: true, synced_at: now });
   });
 

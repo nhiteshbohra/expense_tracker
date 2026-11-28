@@ -9,6 +9,8 @@ function createTransactionRoutes({ db, sseService }) {
 
   router.get('/', controller.list);
   router.post('/', controller.create);
+  router.post('/split', controller.createSplit);
+  router.post('/bulk', controller.bulk);
   router.put('/:id', controller.update);
   router.delete('/:id', controller.remove);
 

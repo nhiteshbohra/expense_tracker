@@ -90,19 +90,28 @@ function computeWallets(db) {
   });
 }
 
-function computeSummary(db) {
+function computeSummary(db, { from, to, tag } = {}) {
+  const wallets = computeWallets(db);
+  const cleanTag = tag ? String(tag).replace(/^#/, '').trim().toLowerCase() : '';
+  const matchTag = (t) => !cleanTag || String(t.memo || '').toLowerCase().includes(`#${cleanTag}`) || String(t.notes || '').toLowerCase().includes(`#${cleanTag}`);
+  const matchRange = (t) => {
+    const d = String(t.date || '');
+    if (from && d < from) return false;
+    if (to && d > `${to}T23:59:59.999Z`) return false;
+    return matchTag(t);
+  };
+
   let incP = 0;
   let expP = 0;
   const catMap = {};
   const monthMap = {};
   for (const t of db.transactions) {
+    if (!matchRange(t)) continue;
     const p = toPaise(t.amount);
-    const m = String(t.date || '').slice(0, 7);
+    const m = String(t.date || '').slice(0, 7) || '2026-01';
     if (!monthMap[m]) monthMap[m] = { month: m, incP: 0, expP: 0 };
-    if (t.type === 'Income') {
-      incP += p;
-      monthMap[m].incP += p;
-    } else if (t.type === 'Expense') {
+    if (t.type === 'Income') { incP += p; monthMap[m].incP += p; }
+    if (t.type === 'Expense') {
       expP += p;
       monthMap[m].expP += p;
       if (!catMap[t.category]) catMap[t.category] = { category: t.category, paise: 0, count: 0 };
@@ -110,20 +119,92 @@ function computeSummary(db) {
       catMap[t.category].count += 1;
     }
   }
+
+  const now = new Date();
+  const curMonth = now.toISOString().slice(0, 7);
+  const prevDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const prevMonth = prevDate.toISOString().slice(0, 7);
+  let curExp = 0; let prevExp = 0; let curInc = 0;
+  const curCat = {}; const prevCat = {};
+  for (const t of db.transactions) {
+    if (!matchTag(t)) continue;
+    const ym = String(t.date || '').slice(0, 7);
+    const amt = Number(t.amount || 0);
+    if (ym === curMonth) {
+      if (t.type === 'Expense') { curExp += amt; curCat[t.category] = (curCat[t.category] || 0) + amt; }
+      if (t.type === 'Income') curInc += amt;
+    } else if (ym === prevMonth && t.type === 'Expense') {
+      prevExp += amt;
+      prevCat[t.category] = (prevCat[t.category] || 0) + amt;
+    }
+  }
+  const dayOfMonth = Math.max(1, now.getUTCDate());
+  const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+  const dailyBurnRate = Math.round((curExp / dayOfMonth) * 100) / 100;
+  const projectedMonthExpense = Math.round(dailyBurnRate * daysInMonth * 100) / 100;
+  const expenseDelta = Math.round((curExp - prevExp) * 100) / 100;
+  const expenseDeltaPct = prevExp > 0 ? Math.round((expenseDelta / prevExp) * 1000) / 10 : null;
+  const savingsRatePct = curInc > 0 ? Math.round(((curInc - curExp) / curInc) * 1000) / 10 : null;
+  const topMovers = [...new Set([...Object.keys(curCat), ...Object.keys(prevCat)])]
+    .map((category) => {
+      const current = Math.round((curCat[category] || 0) * 100) / 100;
+      const previous = Math.round((prevCat[category] || 0) * 100) / 100;
+      const delta = Math.round((current - previous) * 100) / 100;
+      return { category, current, previous, delta, deltaPct: previous > 0 ? Math.round((delta / previous) * 1000) / 10 : null };
+    })
+    .filter((m) => Math.abs(m.delta) >= 0.01)
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+    .slice(0, 4);
+
+  const monthlyTrend = Object.values(monthMap).sort((a, b) => a.month.localeCompare(b.month)).slice(-6).map((m) => ({
+    month: m.month,
+    income: m.incP / 100,
+    expense: m.expP / 100
+  }));
+
+  const currentNetWorth = Math.round(
+    wallets.filter((w) => !w.exclude_from_total).reduce((s, w) => s + Number(w.current_balance || 0), 0) * 100
+  ) / 100;
+  const netWorthTrend = [];
+  let running = currentNetWorth;
+  for (let i = monthlyTrend.length - 1; i >= 0; i -= 1) {
+    const m = monthlyTrend[i];
+    netWorthTrend.unshift({ month: m.month, netWorth: Math.round(running * 100) / 100, income: m.income, expense: m.expense });
+    running -= (m.income - m.expense);
+  }
+
+  const todayStr = now.toISOString().slice(0, 10);
+  const untilStr = new Date(now.getTime() + 3 * 86400000).toISOString().slice(0, 10);
+  const upcomingBills = (db.recurring || [])
+    .filter((r) => r.active && r.next_run_date && r.next_run_date <= untilStr)
+    .map((r) => {
+      const daysUntil = Math.round((new Date(`${r.next_run_date}T00:00:00Z`) - new Date(`${todayStr}T00:00:00Z`)) / 86400000);
+      return { ...r, days_until: daysUntil, overdue: daysUntil < 0 };
+    });
+
   return {
     totalIncome: incP / 100,
     totalExpense: expP / 100,
-    netBalance: (incP - expP) / 100,
+    netBalance: (!from && !to && !cleanTag) ? currentNetWorth : (incP - expP) / 100,
     byCategory: Object.values(catMap).map((c) => ({ category: c.category, total: c.paise / 100, count: c.count })).sort((a, b) => b.total - a.total),
-    wallets: computeWallets(db),
-    monthlyTrend: Object.values(monthMap).sort((a, b) => a.month.localeCompare(b.month)).slice(-6).map((m) => ({
-      month: m.month,
-      income: m.incP / 100,
-      expense: m.expP / 100
-    })),
+    wallets,
+    monthlyTrend,
     budgets: db.budgets,
     debts: { lentPending: 0, borrowedPending: 0 },
-    goals: db.goals
+    goals: db.goals,
+    insights: {
+      currentMonthExpense: Math.round(curExp * 100) / 100,
+      previousMonthExpense: Math.round(prevExp * 100) / 100,
+      expenseDelta,
+      expenseDeltaPct,
+      currentMonthIncome: Math.round(curInc * 100) / 100,
+      savingsRatePct,
+      dailyBurnRate,
+      projectedMonthExpense,
+      topMovers,
+      netWorthTrend
+    },
+    upcomingBills
   };
 }
 
@@ -138,13 +219,19 @@ function notifyPeerRevokeAndCleanup(target) {
 }
 
 export const localStore = {
-  getSummary: () => computeSummary(load()),
+  getSummary: (params = {}) => computeSummary(load(), params),
   getTransactions: (params = {}) => {
     const db = load();
     let list = [...db.transactions].sort((a, b) => String(b.date).localeCompare(String(a.date)));
     if (params.type) list = list.filter((t) => t.type === params.type);
     if (params.wallet) list = list.filter((t) => t.wallet === params.wallet || t.transfer_wallet === params.wallet);
     if (params.category) list = list.filter((t) => t.category === params.category);
+    if (params.tag) {
+      const cleanTag = String(params.tag).replace(/^#/, '').trim().toLowerCase();
+      if (cleanTag) {
+        list = list.filter((t) => String(t.memo || '').toLowerCase().includes(`#${cleanTag}`) || String(t.notes || '').toLowerCase().includes(`#${cleanTag}`));
+      }
+    }
     if (params.search) {
       const q = params.search.toLowerCase();
       list = list.filter((t) => (t.memo || '').toLowerCase().includes(q) || (t.category || '').toLowerCase().includes(q));
@@ -157,6 +244,63 @@ export const localStore = {
     db.transactions.unshift(row);
     save(db);
     return row;
+  },
+  createSplitExpense: (payload) => {
+    const db = load();
+    const total = Number(payload.total_amount ?? payload.amount);
+    const split = payload.split || {};
+    const person = String(split.person || payload.person || '').trim();
+    const myShare = Number(split.my_share ?? payload.my_share) || Math.round((total / (Number(split.ways) || 2)) * 100) / 100;
+    const lent = Math.round((total - myShare) * 100) / 100;
+    const baseMemo = String(payload.memo || '').trim();
+    const transaction = {
+      id: ++db.nextId,
+      currency: payload.currency || 'INR',
+      ...payload,
+      type: 'Expense',
+      amount: myShare,
+      memo: baseMemo ? `${baseMemo} (Split w/ ${person})` : `Split bill with ${person}`
+    };
+    const debt = {
+      id: ++db.nextId,
+      person,
+      type: 'Lent',
+      amount: lent,
+      paid_amount: 0,
+      status: 'Pending',
+      due_date: split.due_date || null,
+      note: split.note || `Split from ${payload.category || 'Expense'}`
+    };
+    db.transactions.unshift(transaction);
+    db.debts.push(debt);
+    save(db);
+    return { transaction, debt, total_amount: total, my_share: myShare, lent_amount: lent };
+  },
+  bulkTransactions: ({ action, ids = [], category, tag } = {}) => {
+    const db = load();
+    const idSet = new Set(ids.map(Number));
+    let affected = 0;
+    if (action === 'delete') {
+      const before = db.transactions.length;
+      db.transactions = db.transactions.filter((t) => !idSet.has(t.id));
+      affected = before - db.transactions.length;
+    } else if (action === 'category' && category) {
+      db.transactions.forEach((t) => {
+        if (idSet.has(t.id) && t.type !== 'Transfer') { t.category = category; affected += 1; }
+      });
+    } else if (action === 'tag' && tag) {
+      const token = `#${String(tag).replace(/^#/, '').trim()}`;
+      db.transactions.forEach((t) => {
+        if (idSet.has(t.id)) {
+          if (!String(t.memo || '').toLowerCase().includes(token.toLowerCase())) {
+            t.memo = `${t.memo ? `${t.memo} ` : ''}${token}`.trim();
+          }
+          affected += 1;
+        }
+      });
+    }
+    save(db);
+    return { ok: true, action, affected };
   },
   updateTransaction: (id, payload) => {
     const db = load();
@@ -339,9 +483,55 @@ export const localStore = {
     return { ok: true };
   },
   getRecurring: () => load().recurring,
+  getUpcomingRecurring: (days = 3) => {
+    const db = load();
+    const now = new Date();
+    const todayStr = now.toISOString().slice(0, 10);
+    const untilStr = new Date(now.getTime() + Number(days || 3) * 86400000).toISOString().slice(0, 10);
+    return (db.recurring || [])
+      .filter((r) => r.active && r.next_run_date && r.next_run_date <= untilStr)
+      .map((r) => {
+        const daysUntil = Math.round((new Date(`${r.next_run_date}T00:00:00Z`) - new Date(`${todayStr}T00:00:00Z`)) / 86400000);
+        return { ...r, days_until: daysUntil, overdue: daysUntil < 0 };
+      });
+  },
+  processDueRecurring: () => {
+    const db = load();
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const posted = [];
+    const advanceDate = (dStr, freq) => {
+      const d = new Date(`${dStr}T00:00:00Z`);
+      if (freq === 'daily') d.setUTCDate(d.getUTCDate() + 1);
+      else if (freq === 'weekly') d.setUTCDate(d.getUTCDate() + 7);
+      else if (freq === 'yearly') d.setUTCFullYear(d.getUTCFullYear() + 1);
+      else d.setUTCMonth(d.getUTCMonth() + 1);
+      return d.toISOString().slice(0, 10);
+    };
+    for (const r of db.recurring || []) {
+      let guard = 0;
+      while (r.active && r.auto_post && r.next_run_date && r.next_run_date <= todayStr && guard < 12) {
+        const txn = {
+          id: ++db.nextId,
+          date: `${r.next_run_date}T09:00:00.000Z`,
+          type: r.type,
+          category: r.category,
+          amount: r.amount,
+          wallet: r.wallet,
+          memo: `[Recurring] ${r.name}`
+        };
+        db.transactions.unshift(txn);
+        posted.push(txn);
+        r.last_run_date = txn.date;
+        r.next_run_date = advanceDate(r.next_run_date, r.frequency);
+        guard += 1;
+      }
+    }
+    if (posted.length > 0) save(db);
+    return { postedCount: posted.length, transactions: posted };
+  },
   createRecurring: (payload) => {
     const db = load();
-    const r = { id: ++db.nextId, active: 1, ...payload };
+    const r = { id: ++db.nextId, active: 1, auto_post: payload.auto_post ? 1 : 0, ...payload };
     db.recurring.push(r);
     save(db);
     return r;
@@ -355,10 +545,13 @@ export const localStore = {
     save(db);
     return txn;
   },
-  toggleRecurring: (id, active) => {
+  toggleRecurring: (id, active, autoPost) => {
     const db = load();
     const r = db.recurring.find((x) => x.id === Number(id));
-    if (r) r.active = active ? 1 : 0;
+    if (r) {
+      if (active !== undefined) r.active = active ? 1 : 0;
+      if (autoPost !== undefined) r.auto_post = autoPost ? 1 : 0;
+    }
     save(db);
     return r;
   },

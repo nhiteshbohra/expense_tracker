@@ -40,6 +40,19 @@ function buildDatasetSnapshot(db) {
   };
 }
 
+function resolveBackupDir(db, explicitDir) {
+  if (explicitDir && String(explicitDir).trim()) {
+    return path.resolve(String(explicitDir).trim());
+  }
+  try {
+    const row = db.prepare("SELECT value FROM user_settings WHERE key = 'auto_backup_dir'").get();
+    if (row && row.value && String(row.value).trim()) {
+      return path.resolve(String(row.value).trim());
+    }
+  } catch (_) {}
+  return path.join(process.cwd(), 'backups');
+}
+
 function createEncryptedBackup(db, { passphrase, backupDir }) {
   if (!passphrase || String(passphrase).length < 4) {
     throw new AppError('Backup passphrase must be at least 4 characters', 400, 'INVALID_PASSPHRASE');
@@ -48,7 +61,7 @@ function createEncryptedBackup(db, { passphrase, backupDir }) {
   const snapshot = buildDatasetSnapshot(db);
   const encryptedEnvelope = encryptBackupData(JSON.stringify(snapshot), passphrase);
   const backupId = generateUuid();
-  const dir = backupDir || path.join(process.cwd(), 'backups');
+  const dir = resolveBackupDir(db, backupDir);
   fs.mkdirSync(dir, { recursive: true });
 
   const fileName = `backup_${new Date().toISOString().replace(/[:.]/g, '-')}.mmbak`;
@@ -192,6 +205,9 @@ function listBackups(db) {
  * Run automatic daily backup if no backup exists for today, and prune beyond retentionCount.
  */
 function runDailyAutoBackup(db, { backupDir, passphrase = 'local-auto-backup-key', retentionCount = 7 } = {}) {
+  const effectiveDir = resolveBackupDir(db, null) !== path.join(process.cwd(), 'backups')
+    ? resolveBackupDir(db, null)
+    : backupDir;
   const today = new Date().toISOString().slice(0, 10);
   const existingToday = db
     .prepare('SELECT id FROM backup_history WHERE substr(created_at, 1, 10) = ? LIMIT 1')
@@ -199,7 +215,7 @@ function runDailyAutoBackup(db, { backupDir, passphrase = 'local-auto-backup-key
 
   let created = null;
   if (!existingToday) {
-    created = createEncryptedBackup(db, { passphrase, backupDir });
+    created = createEncryptedBackup(db, { passphrase, backupDir: effectiveDir });
   }
 
   const all = listBackups(db);

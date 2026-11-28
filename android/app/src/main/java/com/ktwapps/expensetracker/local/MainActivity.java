@@ -8,6 +8,9 @@ import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
@@ -92,6 +95,51 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private class BiometricBridge {
+        @JavascriptInterface
+        public boolean isAvailable() {
+            BiometricManager bm = BiometricManager.from(MainActivity.this);
+            int res = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+            return res == BiometricManager.BIOMETRIC_SUCCESS;
+        }
+
+        @JavascriptInterface
+        public void authenticate() {
+            runOnUiThread(() -> {
+                BiometricPrompt.PromptInfo promptInfo = new BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Unlock RupeeTrack")
+                    .setSubtitle("Verify your identity to access your finances")
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                    .build();
+
+                BiometricPrompt prompt = new BiometricPrompt(
+                    MainActivity.this,
+                    ContextCompat.getMainExecutor(MainActivity.this),
+                    new BiometricPrompt.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
+                            notifyBiometric(true);
+                        }
+
+                        @Override
+                        public void onAuthenticationError(int errorCode, @NonNull CharSequence errString) {
+                            notifyBiometric(false);
+                        }
+                    }
+                );
+                prompt.authenticate(promptInfo);
+            });
+        }
+    }
+
+    private void notifyBiometric(final boolean ok) {
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        runOnUiThread(() -> bridge.getWebView().evaluateJavascript(
+            "if (window.__onBiometricResult) window.__onBiometricResult(" + (ok ? "true" : "false") + ");",
+            null
+        ));
+    }
+
     private void notifyWeb(final String status, final String message) {
         if (this.bridge == null || this.bridge.getWebView() == null) return;
         final String safeStatus = status.replace("\\", "\\\\").replace("'", "\\'");
@@ -102,11 +150,37 @@ public class MainActivity extends BridgeActivity {
         ));
     }
 
+    private void dispatchSharedTextIntent(Intent intent) {
+        if (intent == null || this.bridge == null || this.bridge.getWebView() == null) return;
+        if (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
+            String shared = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (shared != null && !shared.trim().isEmpty()) {
+                final String escaped = shared
+                    .replace("\\", "\\\\")
+                    .replace("'", "\\'")
+                    .replace("\n", " ")
+                    .replace("\r", " ");
+                bridge.getWebView().postDelayed(() -> bridge.getWebView().evaluateJavascript(
+                    "if (window.__handleSharedSms) window.__handleSharedSms('" + escaped + "');",
+                    null
+                ), 600);
+            }
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        dispatchSharedTextIntent(intent);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (this.bridge != null && this.bridge.getWebView() != null) {
             this.bridge.getWebView().addJavascriptInterface(new UpdaterBridge(), "RupeeTrackUpdater");
+            this.bridge.getWebView().addJavascriptInterface(new BiometricBridge(), "RupeeTrackBiometric");
 
             getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
                 @Override
@@ -141,6 +215,7 @@ public class MainActivity extends BridgeActivity {
                     });
                 }
             });
+            dispatchSharedTextIntent(getIntent());
         }
     }
 

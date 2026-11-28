@@ -9,7 +9,8 @@ function createAnalyticsController({ db }) {
   const summary = asyncHandler((req, res) => {
     const data = analyticsService.getSummary({
       from: req.query.from,
-      to: req.query.to
+      to: req.query.to,
+      tag: req.query.tag
     });
     res.json(data);
   });

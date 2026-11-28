@@ -28,6 +28,19 @@ function createTransactionController({ db, sseService }) {
     res.status(201).json(created);
   });
 
+  const createSplit = asyncHandler((req, res) => {
+    const result = transactionService.createSplitExpense(req.body || {});
+    sseService.broadcast('transaction_created', result.transaction);
+    sseService.broadcast('debt_created', result.debt);
+    res.status(201).json(result);
+  });
+
+  const bulk = asyncHandler((req, res) => {
+    const result = transactionService.bulkAction(req.body || {});
+    sseService.broadcast('transactions_bulk_updated', result);
+    res.json(result);
+  });
+
   const update = asyncHandler((req, res) => {
     const id = parsePositiveId(req.params.id);
     const updated = transactionService.update(id, req.body || {});
@@ -42,7 +55,7 @@ function createTransactionController({ db, sseService }) {
     res.json(result);
   });
 
-  return { list, create, update, remove };
+  return { list, create, createSplit, bulk, update, remove };
 }
 
 module.exports = { createTransactionController };

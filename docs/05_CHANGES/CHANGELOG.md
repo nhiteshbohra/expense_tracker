@@ -5,6 +5,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-28
+### Added
+- **Auto-Post Recurring Bills + Due Reminders**: Added `auto_post` on recurring schedules (`POST /api/recurring/process-due`, automatic startup + hourly runner), `GET /api/recurring/upcoming?days=3`, and an **Upcoming Bills (Next 3 Days)** banner with 1-tap `Log Now` on Overview.
+- **Split Expense → Auto-Create Debt**: Added collapsible **Split Bill** option inside Expense entry (`POST /api/transactions/split`) that atomically logs your share as an Expense and records the friend's share under **Debts (Lent)**.
+- **Smart UPI / Bank SMS Quick-Parse**: Added `parseFinancialSms` (`src/utils/smsParser.js`, `public/assets/js/smsParser.js`), 1-tap **Paste SMS** inside Transaction entry, and Android `ACTION_SEND` (`text/plain`) Share-Target intent so shared UPI/bank SMS pre-fills amount, type, wallet, category, and merchant.
+- **Smarter Insights & Reports**: Added MoM spend comparison, daily burn rate, projected month-end spend, savings rate, top movers, 6-month **Net Worth Trajectory** line chart (`#netWorthChart`), analytics date/tag presets (`7D`, `30D`, `This Month`, `FY Apr–Mar`), **Credit Card Mode** (`credit_limit`, `billing_day`, `due_day` + utilization bar on wallets), smart duplicate-entry warning, and **Export PDF Statement**.
+- **Native Desktop & Mobile Polish**: Added Tauri v2 **Single-Instance Window** lock + **System Tray** (*Open*, *New Transaction*, *Quit*, minimize-to-tray to keep LAN sync live), **Silent Startup Update Badge**, **5-second Undo Delete** snackbar, **Bulk Ledger Actions** (`POST /api/transactions/bulk`: Select All, Set Category, Add Tag, Delete), idle **Auto-Lock Timeout**, and Android **Biometric Unlock** (`BiometricPrompt`).
+- **Sync & Data Safety**: Added **Custom Auto-Backup Folder** (`auto_backup_dir` setting for Syncthing / Google Drive / Dropbox) and **Live Sync Activity Indicator** on the topbar sync pill.
+
 ## [1.0.1] - 2026-11-28
 ### Fixed
 - Fixed GitHub release update check/download timeouts on IPv6-blackholed Wi-Fi networks (`UND_ERR_CONNECT_TIMEOUT`) by switching `src/services/updateService.js` to IPv4-first `https` (`family: 4`) with redirect handling.

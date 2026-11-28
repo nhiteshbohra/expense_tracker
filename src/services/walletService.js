@@ -42,12 +42,24 @@ function createWalletService(db) {
       throw new AppError(`Wallet "${name}" already exists`, 409, 'CONFLICT');
     }
 
+    const creditLimit = payload.credit_limit !== undefined && payload.credit_limit !== null && payload.credit_limit !== ''
+      ? Number(payload.credit_limit)
+      : 0;
+    if (!Number.isFinite(creditLimit) || creditLimit < 0) {
+      throw new AppError('credit_limit must be a non-negative number', 400, 'INVALID_AMOUNT');
+    }
+    const billingDay = payload.billing_day ? Math.max(1, Math.min(31, parseInt(payload.billing_day, 10) || 1)) : null;
+    const dueDay = payload.due_day ? Math.max(1, Math.min(31, parseInt(payload.due_day, 10) || 1)) : null;
+
     return walletModel.create({
       name,
       color: payload.color || '#8b5cf6',
       icon: payload.icon || 'wallet',
       initial_balance: initialBalance,
-      exclude_from_total: parseFlag(payload.exclude_from_total) ? 1 : 0
+      exclude_from_total: parseFlag(payload.exclude_from_total) ? 1 : 0,
+      credit_limit: creditLimit,
+      billing_day: billingDay,
+      due_day: dueDay
     });
   }
 
@@ -90,6 +102,18 @@ function createWalletService(db) {
           ? 1
           : 0
         : (existing.archived || 0);
+    const nextCreditLimit =
+      payload.credit_limit !== undefined && payload.credit_limit !== null && payload.credit_limit !== ''
+        ? Math.max(0, Number(payload.credit_limit) || 0)
+        : (existing.credit_limit || 0);
+    const nextBillingDay =
+      payload.billing_day !== undefined
+        ? (payload.billing_day ? Math.max(1, Math.min(31, parseInt(payload.billing_day, 10) || 1)) : null)
+        : (existing.billing_day || null);
+    const nextDueDay =
+      payload.due_day !== undefined
+        ? (payload.due_day ? Math.max(1, Math.min(31, parseInt(payload.due_day, 10) || 1)) : null)
+        : (existing.due_day || null);
 
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -99,7 +123,10 @@ function createWalletService(db) {
         icon: nextIcon,
         initial_balance: nextBalance,
         exclude_from_total: nextExclude,
-        archived: nextArchived
+        archived: nextArchived,
+        credit_limit: nextCreditLimit,
+        billing_day: nextBillingDay,
+        due_day: nextDueDay
       });
 
       if (nextName !== existing.name) {

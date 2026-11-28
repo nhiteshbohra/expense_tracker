@@ -3,6 +3,7 @@
 import { state, showToast, renderIconBadge, formatINR, formatDate, escapeHtml } from './state.js';
 import { api } from './api.js';
 import { evaluateExpression } from './calculator.js';
+import { parseFinancialSms } from './smsParser.js';
 
 export function openModal(id) {
   const el = document.getElementById(id);
@@ -131,13 +132,37 @@ export function setTxnType(type) {
   const catWrap = document.getElementById('field-category-wrapper');
   const targetWrap = document.getElementById('field-transfer-target');
   const feeWrap = document.getElementById('field-transfer-fee');
+  const splitWrap = document.getElementById('field-txn-split');
   const labelWallet = document.getElementById('label-wallet');
   if (catWrap) catWrap.style.display = isTransfer ? 'none' : 'flex';
   if (targetWrap) targetWrap.style.display = isTransfer ? 'flex' : 'none';
   if (feeWrap) feeWrap.style.display = isTransfer ? 'flex' : 'none';
+  if (splitWrap) splitWrap.style.display = (type === 'Expense' && !state.editingTxnId) ? 'flex' : 'none';
   if (labelWallet) labelWallet.textContent = isTransfer ? 'From Wallet' : 'Wallet';
   if (!isTransfer) syncTxnCategoryUI();
   syncTxnWalletUI();
+}
+
+export function applyParsedSmsToModal(rawText) {
+  const parsed = parseFinancialSms(rawText);
+  if (!parsed.parsed) {
+    showToast('!', parsed.error || 'Could not parse SMS');
+    return false;
+  }
+  setTxnType(parsed.type);
+  const calcInput = document.getElementById('calc-input');
+  const memoInput = document.getElementById('txn-memo');
+  const walletSel = document.getElementById('txn-wallet');
+  if (calcInput) calcInput.value = String(parsed.amount);
+  if (memoInput) memoInput.value = parsed.memo || '';
+  if (walletSel) {
+    const hasWallet = (state.wallets || []).some((w) => w.name === parsed.wallet);
+    if (hasWallet) walletSel.value = parsed.wallet;
+  }
+  syncTxnCategoryUI(parsed.category);
+  syncTxnWalletUI();
+  document.getElementById('sms-paste-panel')?.classList.remove('open');
+  return true;
 }
 
 export function openTxnModal(type = 'Expense', existingTxn = null) {
@@ -153,9 +178,21 @@ export function openTxnModal(type = 'Expense', existingTxn = null) {
   const recWrap = document.getElementById('field-txn-recurring');
   const recToggle = document.getElementById('txn-recurring-toggle');
   const recFreq = document.getElementById('txn-recurring-freq');
+  const recAutoWrap = document.getElementById('txn-recurring-autopost-wrap');
+  const splitToggle = document.getElementById('txn-split-toggle');
+  const splitPanel = document.getElementById('txn-split-panel');
+  const splitPerson = document.getElementById('txn-split-person');
+  const splitMyShare = document.getElementById('txn-split-myshare');
+  const smsPanel = document.getElementById('sms-paste-panel');
   if (recWrap) recWrap.style.display = existingTxn ? 'none' : 'flex';
   if (recToggle) recToggle.checked = false;
   if (recFreq) recFreq.style.display = 'none';
+  if (recAutoWrap) recAutoWrap.style.display = 'none';
+  if (splitToggle) splitToggle.checked = false;
+  if (splitPanel) splitPanel.classList.remove('open');
+  if (splitPerson) splitPerson.value = '';
+  if (splitMyShare) splitMyShare.value = '';
+  if (smsPanel) smsPanel.classList.remove('open');
 
   if (existingTxn) {
     calcInput.value = String(existingTxn.amount);
@@ -228,6 +265,7 @@ export function openTxnDetailModal(txn, onDataChanged) {
     try {
       await api.deleteTransaction(txn.id);
       closeModal('modal-txn-detail');
+      if (typeof window.__showUndoDelete === 'function') window.__showUndoDelete(txn);
       if (onDataChanged) await onDataChanged();
     } catch (err) {
       showToast('!', err.message);
@@ -278,9 +316,71 @@ export function bindModalHandlers(onDataChanged) {
   });
   document.getElementById('txn-recurring-toggle')?.addEventListener('change', (e) => {
     const freq = document.getElementById('txn-recurring-freq');
+    const autoWrap = document.getElementById('txn-recurring-autopost-wrap');
     if (freq) freq.style.display = e.target.checked ? 'inline-block' : 'none';
+    if (autoWrap) autoWrap.style.display = e.target.checked ? 'inline-flex' : 'none';
   });
 
+  // SMS / UPI Quick-Parse
+  document.getElementById('btn-parse-sms')?.addEventListener('click', async () => {
+    const panel = document.getElementById('sms-paste-panel');
+    const input = document.getElementById('sms-paste-input');
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const clip = await navigator.clipboard.readText();
+        if (clip && clip.trim().length > 4) {
+          const ok = applyParsedSmsToModal(clip);
+          if (ok) return;
+          if (input) input.value = clip;
+        }
+      }
+    } catch (_) {}
+    if (panel) {
+      panel.classList.toggle('open');
+      if (panel.classList.contains('open')) input?.focus();
+    }
+  });
+  document.getElementById('btn-sms-cancel')?.addEventListener('click', () => {
+    document.getElementById('sms-paste-panel')?.classList.remove('open');
+  });
+  document.getElementById('btn-sms-apply')?.addEventListener('click', () => {
+    const text = document.getElementById('sms-paste-input')?.value || '';
+    applyParsedSmsToModal(text);
+  });
+
+  // Split Expense UI
+  function updateSplitPreview() {
+    const preview = document.getElementById('txn-split-preview');
+    if (!preview) return;
+    const total = evaluateExpression(document.getElementById('calc-input')?.value || '');
+    const person = (document.getElementById('txn-split-person')?.value || '').trim() || 'Friend';
+    const waysVal = document.getElementById('txn-split-ways')?.value || '2';
+    const customWrap = document.getElementById('txn-split-custom-wrap');
+    if (customWrap) customWrap.style.display = waysVal === 'custom' ? 'block' : 'none';
+    if (!total || total <= 0) {
+      preview.textContent = 'Enter total amount and friend name to preview split';
+      return;
+    }
+    const myShare = waysVal === 'custom'
+      ? (parseFloat(document.getElementById('txn-split-myshare')?.value) || 0)
+      : Math.round((total / Number(waysVal)) * 100) / 100;
+    const lent = Math.round((total - myShare) * 100) / 100;
+    if (myShare <= 0 || lent <= 0) {
+      preview.textContent = 'My share must be between 0 and total amount';
+      return;
+    }
+    preview.textContent = `Logs ${formatINR(myShare)} expense + ${formatINR(lent)} Lent to ${person}`;
+  }
+  document.getElementById('txn-split-toggle')?.addEventListener('change', (e) => {
+    document.getElementById('txn-split-panel')?.classList.toggle('open', e.target.checked);
+    if (e.target.checked) updateSplitPreview();
+  });
+  ['calc-input', 'txn-split-person', 'txn-split-ways', 'txn-split-myshare'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', updateSplitPreview);
+    document.getElementById(id)?.addEventListener('change', updateSplitPreview);
+  });
+
+  let pendingDupSignature = null;
   document.getElementById('btn-save-txn').addEventListener('click', async () => {
     const amount = evaluateExpression(document.getElementById('calc-input').value);
     if (!amount || amount <= 0) {
@@ -301,6 +401,60 @@ export function bindModalHandlers(onDataChanged) {
     if (type === 'Transfer' && wallet === transferWallet) {
       showToast('⚠️', 'Source and target wallets must differ.');
       return;
+    }
+
+    const isSplit = !state.editingTxnId && type === 'Expense' && Boolean(document.getElementById('txn-split-toggle')?.checked);
+    if (isSplit) {
+      const person = (document.getElementById('txn-split-person')?.value || '').trim();
+      const waysVal = document.getElementById('txn-split-ways')?.value || '2';
+      const myShare = waysVal === 'custom'
+        ? parseFloat(document.getElementById('txn-split-myshare')?.value)
+        : Math.round((amount / Number(waysVal)) * 100) / 100;
+      if (!person) {
+        showToast('⚠️', 'Enter friend/person name for split bill.');
+        return;
+      }
+      if (!myShare || myShare <= 0 || myShare >= amount) {
+        showToast('⚠️', 'My share must be greater than 0 and less than total amount.');
+        return;
+      }
+      try {
+        await api.createSplitExpense({
+          date,
+          type: 'Expense',
+          total_amount: amount,
+          currency: state.currency || 'INR',
+          wallet,
+          category,
+          memo,
+          notes,
+          split: { person, my_share: myShare, ways: waysVal === 'custom' ? null : Number(waysVal) }
+        });
+        closeModal('modal-txn');
+        await onDataChanged();
+      } catch (err) {
+        showToast('❌', err.message || 'Failed to save split expense');
+      }
+      return;
+    }
+
+    // Smart duplicate detection (within last 10 minutes on new entry)
+    if (!state.editingTxnId) {
+      const sig = `${type}|${amount}|${wallet}|${category}`;
+      const tenMinsAgo = Date.now() - 10 * 60 * 1000;
+      const recentDup = (state.transactions || []).find((t) =>
+        t.type === type &&
+        Math.abs(Number(t.amount) - amount) < 0.005 &&
+        t.wallet === wallet &&
+        (type === 'Transfer' || t.category === category) &&
+        new Date(t.date).getTime() >= tenMinsAgo
+      );
+      if (recentDup && pendingDupSignature !== sig) {
+        pendingDupSignature = sig;
+        showToast('⚠️', 'Similar entry logged recently — press SAVE again to confirm');
+        return;
+      }
+      pendingDupSignature = null;
     }
 
     try {
@@ -324,6 +478,7 @@ export function bindModalHandlers(onDataChanged) {
         await api.createTransaction(payload);
         if (document.getElementById('txn-recurring-toggle')?.checked && type !== 'Transfer') {
           const frequency = document.getElementById('txn-recurring-freq')?.value || 'monthly';
+          const auto_post = Boolean(document.getElementById('txn-recurring-autopost')?.checked);
           await api.createRecurring({
             name: memo || category,
             type,
@@ -331,7 +486,8 @@ export function bindModalHandlers(onDataChanged) {
             amount,
             wallet,
             frequency,
-            next_run_date: date.slice(0, 10)
+            next_run_date: date.slice(0, 10),
+            auto_post
           });
         }
       }
@@ -347,15 +503,21 @@ export function bindModalHandlers(onDataChanged) {
     const initial_balance = parseFloat(document.getElementById('wallet-initial').value) || 0;
     const color = document.getElementById('wallet-color').value || '#8b5cf6';
     const icon = document.getElementById('wallet-icon')?.value || 'wallet';
+    const credit_limit = parseFloat(document.getElementById('wallet-credit-limit')?.value) || 0;
+    const billing_day = parseInt(document.getElementById('wallet-billing-day')?.value || '', 10) || null;
+    const due_day = parseInt(document.getElementById('wallet-due-day')?.value || '', 10) || null;
     if (!name) {
       showToast('⚠️', 'Wallet name is required.');
       return;
     }
     try {
-      await api.createWallet({ name, initial_balance, color, icon });
+      await api.createWallet({ name, initial_balance, color, icon, credit_limit, billing_day, due_day });
       closeModal('modal-wallet');
       document.getElementById('wallet-name').value = '';
       document.getElementById('wallet-initial').value = '0';
+      if (document.getElementById('wallet-credit-limit')) document.getElementById('wallet-credit-limit').value = '';
+      if (document.getElementById('wallet-billing-day')) document.getElementById('wallet-billing-day').value = '';
+      if (document.getElementById('wallet-due-day')) document.getElementById('wallet-due-day').value = '';
       await onDataChanged();
     } catch (err) {
       showToast('❌', err.message);
@@ -454,12 +616,13 @@ export function bindModalHandlers(onDataChanged) {
     const wallet = document.getElementById('rec-wallet').value;
     const frequency = document.getElementById('rec-frequency').value;
     const next_run_date = document.getElementById('rec-date').value;
+    const auto_post = Boolean(document.getElementById('rec-auto-post')?.checked);
     if (!name || !amount || amount <= 0) {
       showToast('⚠️', 'Name and positive amount are required.');
       return;
     }
     try {
-      await api.createRecurring({ name, type, category, amount, wallet, frequency, next_run_date });
+      await api.createRecurring({ name, type, category, amount, wallet, frequency, next_run_date, auto_post });
       closeModal('modal-recurring');
       await onDataChanged();
     } catch (err) {

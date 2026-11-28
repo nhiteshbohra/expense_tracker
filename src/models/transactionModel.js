@@ -22,7 +22,7 @@ function withSavepoint(db, name, fn) {
   }
 }
 
-function buildWhere({ type, category, wallet, from, to, search, excludedWallets, includeDeleted = false } = {}) {
+function buildWhere({ type, category, wallet, from, to, search, tag, excludedWallets, includeDeleted = false } = {}) {
   const clauses = [];
   if (!includeDeleted) {
     clauses.push('deleted_at IS NULL');
@@ -55,6 +55,16 @@ function buildWhere({ type, category, wallet, from, to, search, excludedWallets,
     const pattern = `%${escapeLike(search)}%`;
     clauses.push("(memo LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')");
     params.push(pattern, pattern);
+  }
+  if (tag) {
+    const cleanTag = String(tag).replace(/^#/, '').trim();
+    if (cleanTag) {
+      const hashPattern = `%#${escapeLike(cleanTag)}%`;
+      clauses.push(
+        "(memo LIKE ? ESCAPE '\\' OR notes LIKE ? ESCAPE '\\' OR id IN (SELECT tt.transaction_id FROM transaction_tags tt JOIN tags tg ON tg.id = tt.tag_id WHERE LOWER(tg.name) = LOWER(?)))"
+      );
+      params.push(hashPattern, hashPattern, cleanTag);
+    }
   }
   if (Array.isArray(excludedWallets) && excludedWallets.length > 0) {
     const placeholders = excludedWallets.map(() => '?').join(', ');
@@ -305,8 +315,8 @@ function createTransactionModel(db) {
     );
   }
 
-  function getTotals({ from, to, excludedWallets } = {}) {
-    const { whereSql, params } = buildWhere({ from, to, excludedWallets });
+  function getTotals({ from, to, tag, excludedWallets } = {}) {
+    const { whereSql, params } = buildWhere({ from, to, tag, excludedWallets });
     const row = db
       .prepare(
         `SELECT
@@ -324,8 +334,8 @@ function createTransactionModel(db) {
     };
   }
 
-  function getCategoryBreakdown({ from, to, excludedWallets } = {}) {
-    const { whereSql, params } = buildWhere({ type: 'Expense', from, to, excludedWallets });
+  function getCategoryBreakdown({ from, to, tag, excludedWallets } = {}) {
+    const { whereSql, params } = buildWhere({ type: 'Expense', from, to, tag, excludedWallets });
     return db
       .prepare(
         `SELECT category,
@@ -339,8 +349,8 @@ function createTransactionModel(db) {
       .all(...params);
   }
 
-  function getMonthlyTrend({ from, to, limit = 6, excludedWallets } = {}) {
-    const { whereSql, params } = buildWhere({ from, to, excludedWallets });
+  function getMonthlyTrend({ from, to, tag, limit = 6, excludedWallets } = {}) {
+    const { whereSql, params } = buildWhere({ from, to, tag, excludedWallets });
     return db
       .prepare(
         `SELECT strftime('%Y-%m', date) AS month,

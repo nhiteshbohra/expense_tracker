@@ -4,10 +4,13 @@ use std::fs;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
-use tauri::{Manager, RunEvent};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -15,6 +18,10 @@ use std::os::windows::process::CommandExt;
 const NODE_VERSION: &str = "v24.13.1";
 
 struct ServerState(Mutex<Option<Child>>);
+struct TrayState {
+    active: AtomicBool,
+    quitting: AtomicBool,
+}
 
 fn is_node_22_plus(node_path: &str) -> bool {
     let mut cmd = Command::new(node_path);
@@ -92,9 +99,77 @@ fn wait_for_port(port: u16) {
     }
 }
 
+fn focus_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
+fn setup_tray(app: &mut tauri::App) -> bool {
+    let open_item = match MenuItem::with_id(app, "open", "Open RupeeTrack", true, None::<&str>) {
+        Ok(i) => i,
+        Err(_) => return false,
+    };
+    let new_item = match MenuItem::with_id(app, "new_entry", "New Transaction", true, None::<&str>) {
+        Ok(i) => i,
+        Err(_) => return false,
+    };
+    let quit_item = match MenuItem::with_id(app, "quit", "Quit RupeeTrack", true, None::<&str>) {
+        Ok(i) => i,
+        Err(_) => return false,
+    };
+    let menu = match Menu::with_items(app, &[&open_item, &new_item, &quit_item]) {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("RupeeTrack — Local Finance & Sync")
+        .on_menu_event(|app_handle, event| match event.id.as_ref() {
+            "open" => focus_main_window(app_handle),
+            "new_entry" => {
+                focus_main_window(app_handle);
+                if let Some(win) = app_handle.get_webview_window("main") {
+                    let _ = win.eval("if (window.__openQuickNewEntry) window.__openQuickNewEntry();");
+                }
+            }
+            "quit" => {
+                app_handle.state::<TrayState>().quitting.store(true, Ordering::SeqCst);
+                app_handle.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                focus_main_window(tray.app_handle());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+
+    builder.build(app).is_ok()
+}
+
 fn main() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            focus_main_window(app);
+        }))
         .manage(ServerState(Mutex::new(None)))
+        .manage(TrayState {
+            active: AtomicBool::new(false),
+            quitting: AtomicBool::new(false),
+        })
         .setup(|app| {
             let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(18473);
             let data_dir = app.path().app_local_data_dir()?;
@@ -121,12 +196,24 @@ fn main() {
             let child = cmd.spawn()?;
             *app.state::<ServerState>().0.lock().unwrap() = Some(child);
 
+            let tray_ok = setup_tray(app);
+            app.state::<TrayState>().active.store(tray_ok, Ordering::SeqCst);
+
             wait_for_port(port);
             if let Some(win) = app.get_webview_window("main") {
                 let url = format!("http://127.0.0.1:{}", port);
                 let _ = win.navigate(url.parse().unwrap());
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let tray_state = window.app_handle().state::<TrayState>();
+                if tray_state.active.load(Ordering::SeqCst) && !tray_state.quitting.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .build(tauri::generate_context!())
         .expect("error while building RupeeTrack");

@@ -21,6 +21,25 @@ function createRecurringService(db) {
     return recurringModel.findAll();
   }
 
+  function getUpcoming(days = 3, asOfDate = null) {
+    const parsedDays = Math.max(0, Math.min(90, Number.isFinite(Number(days)) ? Number(days) : 3));
+    const base = asOfDate ? new Date(`${String(asOfDate).slice(0, 10)}T00:00:00Z`) : new Date();
+    const todayStr = base.toISOString().slice(0, 10);
+    const until = new Date(base.getTime() + parsedDays * 24 * 60 * 60 * 1000);
+    const untilStr = until.toISOString().slice(0, 10);
+
+    return recurringModel.findUpcoming(untilStr).map((item) => {
+      const dueMs = new Date(`${item.next_run_date}T00:00:00Z`).getTime();
+      const todayMs = new Date(`${todayStr}T00:00:00Z`).getTime();
+      const daysUntil = Math.round((dueMs - todayMs) / (24 * 60 * 60 * 1000));
+      return {
+        ...item,
+        days_until: daysUntil,
+        overdue: daysUntil < 0
+      };
+    });
+  }
+
   function create(payload = {}) {
     const name = payload.name !== undefined && payload.name !== null ? String(payload.name).trim() : '';
     if (!name) {
@@ -84,6 +103,7 @@ function createRecurringService(db) {
 
     const memo = payload.memo !== undefined && payload.memo !== null ? String(payload.memo) : '';
     const active = payload.active !== undefined ? Boolean(payload.active) : true;
+    const autoPost = Boolean(payload.auto_post);
 
     return recurringModel.create({
       name,
@@ -94,18 +114,19 @@ function createRecurringService(db) {
       memo,
       frequency,
       next_run_date: nextRunDate,
-      active
+      active,
+      auto_post: autoPost
     });
   }
 
-  function execute(id) {
+  function execute(id, { runDateIso = null } = {}) {
     const existing = recurringModel.findById(id);
     if (!existing) {
       throw new AppError('Recurring item not found', 404, 'NOT_FOUND');
     }
 
     const nextRun = addIntervalSafe(existing.next_run_date, existing.frequency);
-    const nowIso = new Date().toISOString();
+    const nowIso = runDateIso || new Date().toISOString();
     const memoText = `[Recurring] ${existing.name}${existing.memo ? ': ' + existing.memo : ''}`.trim();
 
     db.exec('BEGIN IMMEDIATE');
@@ -130,14 +151,39 @@ function createRecurringService(db) {
     }
   }
 
-  function toggle(id, active) {
+  /**
+   * Automatically post all due active recurring items with auto_post = 1.
+   * Caps catch-up runs at 12 occurrences per schedule to prevent runaway loops.
+   */
+  function processDueAutoPost(asOfDate = null) {
+    const todayStr = asOfDate ? String(asOfDate).slice(0, 10) : new Date().toISOString().slice(0, 10);
+    const dueItems = recurringModel.findDueAutoPost(todayStr);
+    const posted = [];
+
+    for (const item of dueItems) {
+      let current = item;
+      let guard = 0;
+      while (current && current.active && current.auto_post && current.next_run_date <= todayStr && guard < 12) {
+        const scheduledIso = `${current.next_run_date}T09:00:00.000Z`;
+        const res = execute(current.id, { runDateIso: scheduledIso });
+        posted.push(res.transaction);
+        current = res.recurring;
+        guard += 1;
+      }
+    }
+
+    return { postedCount: posted.length, transactions: posted };
+  }
+
+  function toggle(id, active, autoPost) {
     const existing = recurringModel.findById(id);
     if (!existing) {
       throw new AppError('Recurring item not found', 404, 'NOT_FOUND');
     }
 
     const nextActive = active !== undefined ? Boolean(active) : !Boolean(existing.active);
-    return recurringModel.updateActive(id, nextActive);
+    const nextAutoPost = autoPost !== undefined ? Boolean(autoPost) : undefined;
+    return recurringModel.updateActive(id, nextActive, nextAutoPost);
   }
 
   function remove(id) {
@@ -150,8 +196,10 @@ function createRecurringService(db) {
 
   return {
     list,
+    getUpcoming,
     create,
     execute,
+    processDueAutoPost,
     toggle,
     remove
   };
