@@ -1967,10 +1967,6 @@ window.addEventListener('DOMContentLoaded', () => {
     applyFilters();
   });
 
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
-  }
-
   const cachedSnap = loadSnapshotCache();
   if (cachedSnap) {
     state.summary = cachedSnap.summary || null;

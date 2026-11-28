@@ -4,6 +4,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Removed
+- Removed web-browser launchers (`scripts/windows/Launcher.cs`, `scripts/linux/install.sh`) and PWA Service Worker registration (`navigator.serviceWorker.register` in `app.js`) in favor of standalone Electron desktop apps (`RupeeTrack-Windows-x64.exe`, `RupeeTrack-Linux-x64.AppImage`) and Android (`RupeeTrack.apk`).
+
 ### Added
 - Standalone Electron Desktop App wrapper (`electron/main.js`) and `electron-builder` targets (`build:win` -> `RupeeTrack-Windows-x64.exe`, `build:linux` -> `RupeeTrack-Linux-x64.AppImage`) so Windows and Linux launch in a native desktop window instead of a browser tab while keeping LAN/USB sync active on port `18473`.
 - Comprehensive `README.md` with Desktop Web UI and Android app screenshots (`docs/screenshots/*.png`) and platform setup guides.

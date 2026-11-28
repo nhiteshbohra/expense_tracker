@@ -18,7 +18,7 @@ A fast, offline-first, cross-platform personal finance & expense tracker for **W
 
 ## Screenshots
 
-### Desktop Web UI
+### Desktop App (Windows & Linux)
 | Overview & Analytics | Settings & Paired Devices |
 | :---: | :---: |
 | ![Desktop Overview](docs/screenshots/desktop-overview.png) | ![Desktop Settings & Paired Devices](docs/screenshots/desktop-settings-devices.png) |
@@ -50,17 +50,15 @@ Grab the latest installers and binaries from the [**GitHub Releases**](https://g
 1. Download **`RupeeTrack.apk`** from Releases onto your Android phone and install it (or install via USB: `adb install -r RupeeTrack.apk`).
 2. Works standalone offline, and pairs with your PC over Wi-Fi or USB.
 
-### 4. Run From Source
-**Prerequisites:** Node.js `>= 22.5` (uses built-in `node:sqlite`) and `npm`.
+### 4. Run From Source (Desktop App)
+**Prerequisites:** Node.js `>= 22.5` and `npm`.
 
 ```bash
-git clone https://github.com/nhiteshbohra/expense-tracker.git
-cd expense-tracker
+git clone https://github.com/nhiteshbohra/expense_tracker.git
+cd expense_tracker
 npm install
-npm start
+npm run electron
 ```
-
-The server prints your LAN access URL (e.g. `http://192.168.x.x:18473`).
 
 ---
 

@@ -34,8 +34,8 @@ function startServer({
     const activePort = address && typeof address === 'object' ? address.port : port;
     const localIp = getLocalIp();
     console.log('\n============================================================');
-    console.log('⚡ Money Manager PWA & API Server running:');
-    console.log(`🌐 Network (PC & Phone): http://${localIp}:${activePort}`);
+    console.log('⚡ RupeeTrack Desktop & Sync Engine running:');
+    console.log(`🌐 LAN Sync Endpoint: http://${localIp}:${activePort}`);
     console.log('============================================================\n');
 
     if (process.env.ENABLE_DISCOVERY !== 'false') {
