@@ -356,39 +356,45 @@ function openWalletDetailModal(walletId) {
 }
 
 function renderQuickChips() {
-  const container = document.getElementById('quick-chips-container');
-  if (state.templates.length === 0) {
-    container.innerHTML = '<span style="font-size:12.5px; color:var(--text-dim);">No quick presets yet.</span>';
-    return;
-  }
-  container.innerHTML = state.templates
-    .map((tpl) => `
-      <button class="quick-chip" data-tpl-id="${tpl.id}">
-        <span>${escapeHtml(tpl.name)}</span>
-        <span class="chip-price">₹${Number(tpl.amount)}</span>
-      </button>
-    `)
-    .join('');
+  const targets = [
+    document.getElementById('quick-chips-container'),
+    document.getElementById('txn-quick-chips-container')
+  ].filter(Boolean);
+  if (targets.length === 0) return;
 
-  container.querySelectorAll('.quick-chip').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const tpl = state.templates.find((t) => t.id === Number(btn.dataset.tplId));
-      if (!tpl) return;
-      try {
-        const res = await api.createTransaction({
-          date: new Date().toISOString(),
-          type: tpl.type,
-          category: tpl.category,
-          amount: tpl.amount,
-          wallet: tpl.wallet,
-          memo: tpl.memo || tpl.name
-        });
-        const label = tpl.name;
-        showToast(res && res._queued ? '⏳' : '✓', res && res._queued ? `Queued ${label} for sync` : `Logged ${label} (${formatINR(tpl.amount)})`);
-        await loadAllData();
-      } catch (err) {
-        showToast('!', err.message);
-      }
+  const html = state.templates.length === 0
+    ? '<span style="font-size:12.5px; color:var(--text-dim);">No quick presets yet.</span>'
+    : state.templates
+        .map((tpl) => `
+          <button class="quick-chip" data-tpl-id="${tpl.id}">
+            <span>${escapeHtml(tpl.name)}</span>
+            <span class="chip-price">${getCurrencySymbol()}${Number(tpl.amount)}</span>
+          </button>
+        `)
+        .join('');
+
+  targets.forEach((container) => {
+    container.innerHTML = html;
+    container.querySelectorAll('.quick-chip').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const tpl = state.templates.find((t) => t.id === Number(btn.dataset.tplId));
+        if (!tpl) return;
+        try {
+          const res = await api.createTransaction({
+            date: new Date().toISOString(),
+            type: tpl.type,
+            category: tpl.category,
+            amount: tpl.amount,
+            wallet: tpl.wallet,
+            memo: tpl.memo || tpl.name
+          });
+          const label = tpl.name;
+          showToast(res && res._queued ? '⏳' : '✓', res && res._queued ? `Queued ${label} for sync` : `Logged ${label} (${formatINR(tpl.amount)})`);
+          await loadAllData();
+        } catch (err) {
+          showToast('!', err.message);
+        }
+      });
     });
   });
 }
@@ -1310,6 +1316,7 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('btn-manage-tpl').addEventListener('click', () => openTemplateModal());
+  document.getElementById('btn-txn-add-preset')?.addEventListener('click', () => openTemplateModal());
   document.getElementById('btn-open-new-preset')?.addEventListener('click', () => openTemplateModal());
 
   function renderManagePresets() {
@@ -1353,6 +1360,25 @@ window.addEventListener('DOMContentLoaded', () => {
     renderManagePresets();
     openModal('modal-manage-presets');
   });
+  document.getElementById('btn-txn-manage-presets')?.addEventListener('click', () => {
+    renderManagePresets();
+    openModal('modal-manage-presets');
+  });
+
+  window.__handleAndroidBack = () => {
+    const openModals = Array.from(document.querySelectorAll('.modal-overlay.open'));
+    if (openModals.length > 0) {
+      const topModal = openModals[openModals.length - 1];
+      if (topModal.id === 'passcode-lock-overlay') return true;
+      closeModal(topModal.id);
+      return true;
+    }
+    if (state.currentView !== 'dashboard') {
+      switchView('dashboard');
+      return true;
+    }
+    return false;
+  };
   document.getElementById('btn-add-category').addEventListener('click', () => openModal('modal-category'));
   document.getElementById('btn-add-tag').addEventListener('click', () => openModal('modal-tag'));
 
