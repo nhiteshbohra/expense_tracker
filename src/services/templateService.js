@@ -13,7 +13,7 @@ function createTemplateService(db) {
     return templateModel.findAll();
   }
 
-  function create(payload = {}) {
+  function validatePayload(payload = {}) {
     const name = payload.name !== undefined && payload.name !== null ? String(payload.name).trim() : '';
     if (!name) {
       throw new AppError('Template name is required', 400, 'INVALID_NAME');
@@ -51,14 +51,25 @@ function createTemplateService(db) {
       throw new AppError(`Unknown wallet: "${wallet}"`, 400, 'UNKNOWN_WALLET');
     }
 
-    return templateModel.create({
+    return {
       name,
       type,
       category,
       amount,
       wallet,
       memo: payload.memo !== undefined && payload.memo !== null ? String(payload.memo) : ''
-    });
+    };
+  }
+
+  function create(payload = {}) {
+    return templateModel.create(validatePayload(payload));
+  }
+
+  function update(id, payload = {}) {
+    if (!templateModel.findById(id)) {
+      throw new AppError('Template not found', 404, 'NOT_FOUND');
+    }
+    return templateModel.update(id, validatePayload(payload));
   }
 
   function remove(id) {
@@ -72,6 +83,7 @@ function createTemplateService(db) {
   return {
     list,
     create,
+    update,
     remove
   };
 }

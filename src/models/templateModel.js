@@ -34,6 +34,21 @@ function createTemplateModel(db) {
     db.prepare('UPDATE templates SET wallet = ? WHERE wallet = ?').run(newName, oldName);
   }
 
+  function update(id, { name, type, category, amount, wallet, memo }) {
+    db.prepare(
+      `UPDATE templates SET name = ?, type = ?, category = ?, amount = ?, wallet = ?, memo = ? WHERE id = ?`
+    ).run(
+      name,
+      type,
+      category,
+      amount,
+      wallet || 'UPI',
+      memo !== undefined && memo !== null ? String(memo) : '',
+      id
+    );
+    return findById(id);
+  }
+
   function remove(id) {
     const info = db.prepare('DELETE FROM templates WHERE id = ?').run(id);
     return info.changes > 0;
@@ -47,6 +62,7 @@ function createTemplateModel(db) {
     findById,
     findAll,
     create,
+    update,
     countByWalletName,
     renameWalletRefs,
     remove,

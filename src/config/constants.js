@@ -76,10 +76,7 @@ const DEFAULT_CATEGORIES = [
 
 const DEFAULT_TEMPLATES = [
   { name: 'Chai / Tea', type: 'Expense', category: 'Food', amount: 20, wallet: 'UPI', memo: 'chai' },
-  { name: 'Canteen Meal', type: 'Expense', category: 'Food', amount: 80, wallet: 'UPI', memo: 'canteen' },
-  { name: 'Metro / Taxi', type: 'Expense', category: 'Transportation', amount: 50, wallet: 'UPI', memo: 'taxi' },
-  { name: 'Petrol', type: 'Expense', category: 'Transportation', amount: 200, wallet: 'UPI', memo: 'petrol' },
-  { name: 'Snacks', type: 'Expense', category: 'Personal', amount: 100, wallet: 'Cash', memo: 'snacks' }
+  { name: 'Metro / Taxi', type: 'Expense', category: 'Transportation', amount: 50, wallet: 'UPI', memo: 'taxi' }
 ];
 
 const DEFAULT_GOALS = [

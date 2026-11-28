@@ -23,6 +23,13 @@ function createTemplateController({ db, sseService }) {
     res.status(201).json(created);
   });
 
+  const update = asyncHandler((req, res) => {
+    const id = parsePositiveId(req.params.id);
+    const updated = templateService.update(id, req.body || {});
+    sseService.broadcast('template_updated', updated);
+    res.json(updated);
+  });
+
   const remove = asyncHandler((req, res) => {
     const id = parsePositiveId(req.params.id);
     const result = templateService.remove(id);
@@ -30,7 +37,7 @@ function createTemplateController({ db, sseService }) {
     res.json(result);
   });
 
-  return { list, create, remove };
+  return { list, create, update, remove };
 }
 
 module.exports = { createTemplateController };

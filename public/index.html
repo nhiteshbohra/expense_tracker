@@ -103,7 +103,10 @@
           <div class="quick-chips-wrapper">
             <div class="quick-chips-header">
               <span>Quick Log Presets</span>
-              <button class="btn-icon-sm" id="btn-manage-tpl" style="color:var(--accent); font-weight:600;">+ Add Preset</button>
+              <div style="display:flex; gap:10px; align-items:center;">
+                <button type="button" class="btn-icon-sm" id="btn-manage-presets" style="color:var(--text-dim); font-weight:600;">⚙ Manage</button>
+                <button type="button" class="btn-icon-sm" id="btn-manage-tpl" style="color:var(--accent); font-weight:600;">+ Add Preset</button>
+              </div>
             </div>
             <div class="quick-chips" id="quick-chips-container"></div>
           </div>
@@ -652,10 +655,24 @@
     </div>
   </div>
 
-  <!-- MODAL: ADD TEMPLATE -->
+  <!-- MODAL: MANAGE QUICK PRESETS -->
+  <div class="modal-overlay" id="modal-manage-presets">
+    <div class="modal-box modal-txn-sheet">
+      <div class="modal-title modal-txn-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="modal-close" data-close="modal-manage-presets" aria-label="Back">&larr;</button>
+          <span>Manage Quick Presets</span>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-open-new-preset">+ Add</button>
+      </div>
+      <div class="settings-list" id="manage-presets-list" style="margin-bottom:0;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT TEMPLATE -->
   <div class="modal-overlay" id="modal-template">
     <div class="modal-box">
-      <div class="modal-title"><span>Create 1-Tap Quick Preset</span><button class="modal-close" data-close="modal-template">&times;</button></div>
+      <div class="modal-title"><span id="modal-template-title">Create 1-Tap Quick Preset</span><button class="modal-close" data-close="modal-template">&times;</button></div>
       <div class="form-stack">
         <div><label class="field-label">Preset Name</label><input type="text" id="tpl-name" class="input-field" placeholder="e.g. Morning Coffee" /></div>
         <div class="form-row">
@@ -668,7 +685,10 @@
         </div>
         <div><label class="field-label">Memo</label><input type="text" id="tpl-memo" class="input-field" placeholder="Optional memo" /></div>
       </div>
-      <button type="button" class="btn btn-primary btn-block" id="btn-save-template">Save Preset</button>
+      <div style="display:flex; gap:10px;">
+        <button type="button" class="btn btn-secondary" id="btn-delete-template" style="display:none; color:var(--danger); border-color:var(--danger);">Delete</button>
+        <button type="button" class="btn btn-primary btn-block" id="btn-save-template">Save Preset</button>
+      </div>
     </div>
   </div>
 

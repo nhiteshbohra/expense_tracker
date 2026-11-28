@@ -104,6 +104,22 @@ export function openTxnModal(type = 'Expense', existingTxn = null) {
   openModal('modal-txn');
 }
 
+export function openTemplateModal(existingTpl = null) {
+  state.editingTemplateId = existingTpl ? existingTpl.id : null;
+  const titleEl = document.getElementById('modal-template-title');
+  const delBtn = document.getElementById('btn-delete-template');
+  if (titleEl) titleEl.textContent = existingTpl ? 'Edit Quick Preset' : 'Create 1-Tap Quick Preset';
+  if (delBtn) delBtn.style.display = existingTpl ? 'inline-flex' : 'none';
+
+  document.getElementById('tpl-name').value = existingTpl ? existingTpl.name : '';
+  document.getElementById('tpl-type').value = existingTpl ? existingTpl.type : 'Expense';
+  document.getElementById('tpl-amount').value = existingTpl ? String(existingTpl.amount) : '';
+  if (existingTpl?.category) document.getElementById('tpl-category').value = existingTpl.category;
+  if (existingTpl?.wallet) document.getElementById('tpl-wallet').value = existingTpl.wallet;
+  document.getElementById('tpl-memo').value = existingTpl ? (existingTpl.memo || '') : '';
+  openModal('modal-template');
+}
+
 export function openGoalFundsModal(goalId, goalName) {
   state.activeGoalId = goalId;
   document.getElementById('goal-funds-title').textContent = `Add Savings to "${goalName}"`;
@@ -311,8 +327,27 @@ export function bindModalHandlers(onDataChanged) {
       return;
     }
     try {
-      await api.createTemplate({ name, type, category, amount, wallet, memo });
-      showToast('⚡', 'Quick preset created!');
+      if (state.editingTemplateId) {
+        await api.updateTemplate(state.editingTemplateId, { name, type, category, amount, wallet, memo });
+        showToast('✓', 'Quick preset updated!');
+      } else {
+        await api.createTemplate({ name, type, category, amount, wallet, memo });
+        showToast('⚡', 'Quick preset created!');
+      }
+      state.editingTemplateId = null;
+      closeModal('modal-template');
+      await onDataChanged();
+    } catch (err) {
+      showToast('❌', err.message);
+    }
+  });
+
+  document.getElementById('btn-delete-template')?.addEventListener('click', async () => {
+    if (!state.editingTemplateId) return;
+    try {
+      await api.deleteTemplate(state.editingTemplateId);
+      state.editingTemplateId = null;
+      showToast('✓', 'Quick preset deleted');
       closeModal('modal-template');
       await onDataChanged();
     } catch (err) {

@@ -274,6 +274,13 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(p)
       }), payload),
+  updateTemplate: (id, payload) =>
+    withNativeFallback('updateTemplate', (i, p) =>
+      mutate(`/api/templates/${i}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), id, payload),
   deleteTemplate: (id) => withNativeFallback('deleteTemplate', (i) => mutate(`/api/templates/${i}`, { method: 'DELETE' }), id),
 
   importCsv: (csvText) =>

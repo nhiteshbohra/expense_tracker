@@ -17,8 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Full standalone Android APK parity in `localStore.js` & `api.js` for device identity, pairing (`discoverNearby`, `pairWithNearbyHost`, `joinRemotePairing`, `createPairing`, `syncPeer`), conflicts, and backups, plus `android:usesCleartextTraffic="true"` for LAN Wi-Fi sync.
 - Transaction Ledger pagination (`#btn-load-more-txns`), local bundled offline `Chart.js` + `qrcode-generator` + `jsQR` (zero external CDN scripts), retained failed-sync recovery queue (`mm_failed_queue`), per-peer discovery sync lock, and accessible pinch-to-zoom viewport.
 - Dedicated Reference-style **Select Category** sheet (`#modal-pick-category`) inside Expense/Income transaction entry with `Expense | Income` tabs, live search, indented subcategories, and a 1-tap `⚙ Manage` shortcut to add, edit/rename, delete, or nest subcategories without leaving the transaction flow.
+- Full Quick Log Presets CRUD (`PUT /api/templates/:id`, `updateTemplate` in `api.js`/`localStore.js`, and `#modal-manage-presets` + Edit/Delete support in `#modal-template`).
 
 ### Changed
+- Reduced seeded default Quick Log Presets to 2 (`Chai / Tea` and `Metro / Taxi`) in `constants.js` and `localStore.js`.
 - Refined dark & light color palettes (`#0f1115` / `#171a21` slate-charcoal dark surfaces, softer `#34d399` emerald & `#fb7185` coral-rose semantic colors, and subtle `--hero-gradient` on balance hero cards).
 - Switched mobile wallets to a compact 2-column grid, Net Balance to a 2+1 hero stats grid, and topbar Theme toggle to a compact Sun/Moon icon button.
 - Updated `scripts/build-apk.sh` to output the compiled APK directly to `Hermes-Expense-Tracker.apk` at the project root.

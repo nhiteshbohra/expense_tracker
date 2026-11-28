@@ -558,17 +558,41 @@ describe('Tier 1B — Planning & Tools (F7–F12)', () => {
   });
 
   describe('F11: Quick Transaction Templates', () => {
-    it('T1-F11-01: returns seeded 5 default quick templates', async (t) => {
+    it('T1-F11-01: returns seeded 2 default quick templates', async (t) => {
       const server = await startTestServer({ seed: true });
       t.after(() => server.cleanup());
 
       const res = await server.request('/api/templates');
       assert.equal(res.status, 200);
       assert.ok(Array.isArray(res.body));
+      assert.equal(res.body.length, 2);
       const names = res.body.map((tpl) => tpl.name);
-      for (const expected of ['Chai / Tea', 'Canteen Meal', 'Metro / Taxi', 'Petrol', 'Snacks']) {
+      for (const expected of ['Chai / Tea', 'Metro / Taxi']) {
         assert.ok(names.includes(expected), `Missing seeded template "${expected}"`);
       }
+    });
+
+    it('T1-F11-06: updates an existing quick template name, amount, and wallet via PUT /api/templates/:id', async (t) => {
+      const server = await startTestServer({ seed: true });
+      t.after(() => server.cleanup());
+
+      const listRes = await server.request('/api/templates');
+      const target = listRes.body[0];
+      const res = await server.request(`/api/templates/${target.id}`, {
+        method: 'PUT',
+        body: {
+          name: 'Filter Coffee',
+          type: 'Expense',
+          category: 'Food',
+          amount: 35,
+          wallet: 'Cash',
+          memo: 'coffee'
+        }
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.name, 'Filter Coffee');
+      assert.equal(res.body.amount, 35);
+      assert.equal(res.body.wallet, 'Cash');
     });
 
     it('T1-F11-02: creates an Expense quick template', async (t) => {

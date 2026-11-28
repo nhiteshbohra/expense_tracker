@@ -35,8 +35,7 @@ function defaultDb() {
     ],
     templates: [
       { id: 1, name: 'Chai / Tea', type: 'Expense', category: 'Food', amount: 20, wallet: 'UPI', memo: 'chai' },
-      { id: 2, name: 'Canteen Meal', type: 'Expense', category: 'Food', amount: 80, wallet: 'UPI', memo: 'canteen' },
-      { id: 3, name: 'Metro / Taxi', type: 'Expense', category: 'Transportation', amount: 50, wallet: 'UPI', memo: 'taxi' }
+      { id: 2, name: 'Metro / Taxi', type: 'Expense', category: 'Transportation', amount: 50, wallet: 'UPI', memo: 'taxi' }
     ],
     transactions: [],
     budgets: [],
@@ -329,6 +328,14 @@ export const localStore = {
     db.templates.push(t);
     save(db);
     return t;
+  },
+  updateTemplate: (id, payload) => {
+    const db = load();
+    const idx = db.templates.findIndex((t) => t.id === Number(id));
+    if (idx === -1) throw new Error('Preset not found');
+    db.templates[idx] = { ...db.templates[idx], ...payload, id: Number(id) };
+    save(db);
+    return db.templates[idx];
   },
   deleteTemplate: (id) => {
     const db = load();

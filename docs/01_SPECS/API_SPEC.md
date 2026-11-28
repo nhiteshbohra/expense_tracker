@@ -42,3 +42,9 @@
   "page": 1
 }
 ```
+
+### Quick Log Presets (`/api/templates`)
+- `GET /api/templates` — List all quick log presets ordered by `id ASC`.
+- `POST /api/templates` — Create a new quick log preset (`name`, `type`, `category`, `amount`, `wallet`, `memo`).
+- `PUT /api/templates/:id` — Update an existing quick log preset's `name`, `type`, `category`, `amount`, `wallet`, and `memo`.
+- `DELETE /api/templates/:id` — Delete a quick log preset by ID.

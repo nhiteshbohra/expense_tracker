@@ -9,6 +9,7 @@ import {
   closeModal,
   setTxnType,
   openTxnModal,
+  openTemplateModal,
   openGoalFundsModal,
   openDebtPayModal,
   bindModalHandlers,
@@ -746,6 +747,12 @@ function renderAllViews() {
   renderSummary();
   renderWallets();
   renderQuickChips();
+  if (document.getElementById('modal-manage-presets')?.classList.contains('open')) {
+    const list = document.getElementById('manage-presets-list');
+    if (list) {
+      document.getElementById('btn-manage-presets')?.click();
+    }
+  }
   renderTransactions();
   renderCalendar();
   renderBudgets();
@@ -1047,7 +1054,50 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-add-goal').addEventListener('click', () => openModal('modal-goal'));
   document.getElementById('btn-add-debt').addEventListener('click', () => openModal('modal-debt'));
   document.getElementById('btn-add-recurring').addEventListener('click', () => openModal('modal-recurring'));
-  document.getElementById('btn-manage-tpl').addEventListener('click', () => openModal('modal-template'));
+  document.getElementById('btn-manage-tpl').addEventListener('click', () => openTemplateModal());
+  document.getElementById('btn-open-new-preset')?.addEventListener('click', () => openTemplateModal());
+
+  function renderManagePresets() {
+    const list = document.getElementById('manage-presets-list');
+    if (!list) return;
+    const presets = state.templates || [];
+    if (!presets.length) {
+      list.innerHTML = '<div class="settings-row"><div class="settings-row-text"><span class="settings-row-sub">No quick presets yet — tap + Add to create one.</span></div></div>';
+      return;
+    }
+    list.innerHTML = presets.map((tpl) => `
+      <div class="settings-row" style="cursor:default;">
+        <div class="settings-row-text">
+          <span class="settings-row-title">${escapeHtml(tpl.name)} · ${formatINR(tpl.amount)}</span>
+          <span class="settings-row-sub">${escapeHtml(tpl.type)} · ${escapeHtml(tpl.category)} · ${escapeHtml(tpl.wallet)}${tpl.memo ? ' · ' + escapeHtml(tpl.memo) : ''}</span>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" class="btn-icon-sm btn-preset-edit" data-id="${tpl.id}" title="Edit">${SVG_ICONS.Edit}</button>
+          <button type="button" class="btn-icon-sm btn-preset-del" data-id="${tpl.id}" title="Delete">${SVG_ICONS.Trash}</button>
+        </div>
+      </div>
+    `).join('');
+
+    list.querySelectorAll('.btn-preset-edit').forEach((b) => b.addEventListener('click', () => {
+      const tpl = (state.templates || []).find((t) => t.id === Number(b.dataset.id));
+      if (tpl) openTemplateModal(tpl);
+    }));
+    list.querySelectorAll('.btn-preset-del').forEach((b) => b.addEventListener('click', async () => {
+      try {
+        await api.deleteTemplate(Number(b.dataset.id));
+        showToast('✓', 'Quick preset deleted');
+        await loadAllData();
+        renderManagePresets();
+      } catch (err) {
+        showToast('!', err.message);
+      }
+    }));
+  }
+
+  document.getElementById('btn-manage-presets')?.addEventListener('click', () => {
+    renderManagePresets();
+    openModal('modal-manage-presets');
+  });
   document.getElementById('btn-add-category').addEventListener('click', () => openModal('modal-category'));
   document.getElementById('btn-add-tag').addEventListener('click', () => openModal('modal-tag'));
 

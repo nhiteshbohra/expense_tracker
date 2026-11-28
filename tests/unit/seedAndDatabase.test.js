@@ -42,7 +42,7 @@ describe('database migration & seedService', () => {
         assert.equal(cats.length, 12);
         assert.ok(cats.some((c) => c.name === 'Intership'));
 
-        assert.equal(createTemplateModel(db1).countAll(), 5);
+        assert.equal(createTemplateModel(db1).countAll(), 2);
         assert.equal(createGoalModel(db1).countAll(), 2);
         assert.equal(createBudgetModel(db1).countAll(), 4);
       } finally {
