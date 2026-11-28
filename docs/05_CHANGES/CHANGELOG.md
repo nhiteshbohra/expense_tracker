@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Full-screen native-style Transaction entry sheet on mobile with top `SAVE` button and collapsible calculator keypad.
 
 ### Changed
-- Updated color tokens to trust-blue primary accent (`#2563eb` light / `#3b82f6` dark) with `prefers-reduced-motion` and focus-visible accessibility support.
+- Refined dark & light color palettes (`#0f1115` / `#171a21` slate-charcoal dark surfaces, softer `#34d399` emerald & `#fb7185` coral-rose semantic colors, and subtle `--hero-gradient` on balance hero cards).
+- Switched mobile wallets to a compact 2-column grid, Net Balance to a 2+1 hero stats grid, and topbar Theme toggle to a compact Sun/Moon icon button.
 - Updated `scripts/build-apk.sh` to output the compiled APK directly to `Hermes-Expense-Tracker.apk` at the project root.
 
 ### Deprecated

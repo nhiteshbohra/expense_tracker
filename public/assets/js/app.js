@@ -78,6 +78,9 @@ function switchView(viewName) {
   const mobTitleEl = document.getElementById('mobile-topbar-title');
   if (mobTitleEl) mobTitleEl.textContent = VIEW_TITLES[viewName] || 'Money Manager';
 
+  const qcWrap = document.querySelector('.quick-chips-wrapper');
+  if (qcWrap) qcWrap.style.display = (viewName === 'dashboard' || viewName === 'transactions') ? 'block' : 'none';
+
   if (viewName === 'dashboard') renderCharts();
   if (viewName === 'calendar') renderCalendar();
   if (viewName === 'devices') loadDevicesAndSyncView();
