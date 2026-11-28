@@ -5,6 +5,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- High-resolution Money Manager app logo across Android launcher densities (`mipmap-*`), PWA manifest (`icon-192.png`, `icon-512.png`, `favicon.png`), and desktop sidebar.
 - Initial project structure and Hardcore Documentation System (`00_OVERVIEW` through `07_GOVERNANCE`).
 - Redesigned mobile UI/UX modeled on Money Manager: 5-slot bottom navigation bar with center circular `+` FAB (`Transaction`, `Calendar`, `+`, `Statistic`, `Wallet`).
 - New Calendar view (`#view-calendar`) with 7-column Sun–Sat daily income/expense grid and per-day transaction inspection.
