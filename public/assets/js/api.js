@@ -325,6 +325,18 @@ export const api = {
         body: JSON.stringify({ encrypted_data: e, passphrase: p })
       }), encrypted_data, passphrase),
   getDiagnostics: () => withNativeFallback('getDiagnostics', () => rawFetch('/api/devices/diagnostics')),
+  discoverNearby: (onProgress) =>
+    isCapacitorStandalone()
+      ? localStore.discoverNearby(onProgress)
+      : rawFetch('/api/devices/diagnostics').then((d) => d.paired_peers || []),
+  pairWithNearbyHost: (host, port) =>
+    isCapacitorStandalone()
+      ? localStore.pairWithNearbyHost(host, port)
+      : rawFetch('/api/pairing/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ host, port })
+        }),
   joinRemotePairing: (qr_payload, my_host, my_port) =>
     withNativeFallback('joinRemotePairing', (q, h, p) =>
       rawFetch('/api/pairing/join-remote', {

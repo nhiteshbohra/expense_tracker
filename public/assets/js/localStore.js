@@ -330,6 +330,60 @@ export const localStore = {
     save(db);
     return db.settings;
   },
+  discoverNearby: async (onProgress) => {
+    const found = [];
+    const seenIds = new Set();
+    const probeHost = async (host, port = 3000) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 700);
+      try {
+        const res = await fetch(`http://${host}:${port}/api/devices/self`, { signal: ctrl.signal });
+        if (!res.ok) return;
+        const dev = await res.json();
+        if (dev && dev.device_id && !seenIds.has(dev.device_id)) {
+          seenIds.add(dev.device_id);
+          found.push({ ...dev, host, port });
+          if (onProgress) onProgress([...found]);
+        }
+      } catch {} finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const saved = localStorage.getItem('mm_server_url');
+    if (saved) {
+      try {
+        const u = new URL(saved);
+        await probeHost(u.hostname, Number(u.port) || 3000);
+      } catch {}
+    }
+
+    const prefixes = ['192.168.1', '192.168.0', '192.168.29', '192.168.43', '10.0.0'];
+    for (const prefix of prefixes) {
+      for (let start = 1; start <= 254; start += 25) {
+        const batch = [];
+        for (let i = start; i < Math.min(255, start + 25); i += 1) {
+          batch.push(probeHost(`${prefix}.${i}`, 3000));
+        }
+        await Promise.all(batch);
+      }
+      if (found.length > 0) break;
+    }
+    return found;
+  },
+  pairWithNearbyHost: async (host, port = 3000) => {
+    const baseUrl = `http://${host}:${port}`;
+    const createRes = await fetch(`${baseUrl}/api/pairing/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port })
+    });
+    if (!createRes.ok) throw new Error('Could not start pairing with device');
+    const inv = await createRes.json();
+    const joined = await localStore.joinRemotePairing(inv.qr_payload);
+    await fetch(`${baseUrl}/api/pairing/${inv.session_id}/approve`, { method: 'POST' });
+    return joined;
+  },
   getDiagnostics: () => ({
     mdns_service: '_expensetracker._tcp.local',
     multicast_address: '224.0.0.251:41234',

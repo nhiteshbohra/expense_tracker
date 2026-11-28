@@ -117,21 +117,14 @@ async function loadDevicesAndSyncView() {
         `).join('');
     }
 
-    const diagBox = document.getElementById('diagnostics-box');
-    if (diagBox && diag) {
-      const ifaces = (diag.local_interfaces || []).map((i) => `${escapeHtml(i.interface)}: ${escapeHtml(i.address)}`).join(', ') || 'None';
-      diagBox.innerHTML = `mDNS: <code>${escapeHtml(diag.mdns_service)}</code> (${escapeHtml(diag.multicast_address)}) · LAN: ${ifaces}<br/>${escapeHtml(diag.guidance)}`;
-    }
-
     const selfCard = document.getElementById('current-device-card');
     if (selfCard) {
       selfCard.innerHTML = `
-        <div class="wallet-top">
-          <span class="wallet-name">${escapeHtml(self.device_name)} (${escapeHtml(self.platform)})</span>
-          <span class="txn-badge">Fingerprint: ${escapeHtml(self.fingerprint)}</span>
-        </div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span style="font-size:12px; color:var(--text-dim); font-family:monospace;">ID: ${escapeHtml(self.device_id)}</span>
+          <div>
+            <div class="wallet-name">${escapeHtml(self.device_name)}</div>
+            <div style="font-size:12px; color:var(--text-dim);">${escapeHtml(self.platform)}</div>
+          </div>
           <button class="btn btn-secondary btn-sm" id="btn-rename-self">Rename</button>
         </div>
       `;
@@ -145,7 +138,7 @@ async function loadDevicesAndSyncView() {
     const devList = document.getElementById('paired-devices-list');
     if (devList) {
       devList.innerHTML = devices.length === 0
-        ? '<span style="color:var(--text-dim); font-size:13px;">No paired devices yet. Click Pair New Device.</span>'
+        ? '<span style="color:var(--text-dim); font-size:13px;">No paired devices yet. Tap Find Nearby or Scan QR.</span>'
         : devices.map((d) => `
           <div class="wallet-card">
             <div class="wallet-top">
@@ -199,6 +192,8 @@ async function loadDevicesAndSyncView() {
       }));
     }
 
+    const confPanel = document.getElementById('conflicts-panel');
+    if (confPanel) confPanel.style.display = conflicts.length > 0 ? 'block' : 'none';
     const confList = document.getElementById('conflicts-list');
     if (confList) {
       confList.innerHTML = conflicts.length === 0
@@ -1111,6 +1106,65 @@ window.addEventListener('DOMContentLoaded', () => {
       activePairingSessionId = null;
     }
     closeModal('modal-pairing');
+  });
+
+  document.getElementById('btn-find-nearby')?.addEventListener('click', async () => {
+    const panel = document.getElementById('nearby-devices-panel');
+    const list = document.getElementById('nearby-devices-list');
+    const status = document.getElementById('nearby-scan-status');
+    if (!panel || !list) return;
+    panel.style.display = 'block';
+    if (status) status.textContent = 'Scanning Wi-Fi...';
+    list.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">Looking for Money Manager devices on your Wi-Fi...</span>';
+
+    const renderNearby = (items) => {
+      if (!items || items.length === 0) return;
+      list.innerHTML = items.map((d) => `
+        <div class="wallet-card">
+          <div class="wallet-top">
+            <span class="wallet-name">${escapeHtml(d.device_name || 'Money Manager')}</span>
+            <span class="txn-badge">${escapeHtml(d.platform || 'PC')}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
+            <span style="font-size:12px; color:var(--text-dim);">${escapeHtml(d.host)}</span>
+            <button class="btn btn-primary btn-sm btn-pair-nearby" data-host="${escapeHtml(d.host)}" data-port="${Number(d.port) || 3000}">Pair</button>
+          </div>
+        </div>
+      `).join('');
+      list.querySelectorAll('.btn-pair-nearby').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = 'Pairing...';
+          try {
+            const res = await api.pairWithNearbyHost(btn.dataset.host, Number(btn.dataset.port) || 3000);
+            showToast('✓', `Paired with ${res.device?.device_name || btn.dataset.host}!`);
+            if (res.device?.device_id) {
+              await api.syncPeer(res.device.device_id).catch(() => {});
+            }
+            panel.style.display = 'none';
+            await loadAllData();
+            loadDevicesAndSyncView();
+          } catch (err) {
+            showToast('!', err.message || 'Pairing failed');
+            btn.disabled = false;
+            btn.textContent = 'Pair';
+          }
+        });
+      });
+    };
+
+    try {
+      const found = await api.discoverNearby(renderNearby);
+      if (status) status.textContent = found.length > 0 ? `Found ${found.length}` : 'Done';
+      if (!found || found.length === 0) {
+        list.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No nearby devices found on this Wi-Fi. Make sure the app is open on your other device, or use Scan QR.</span>';
+      } else {
+        renderNearby(found);
+      }
+    } catch (err) {
+      if (status) status.textContent = 'Error';
+      showToast('!', err.message || 'Wi-Fi scan failed');
+    }
   });
 
   let qrStream = null;

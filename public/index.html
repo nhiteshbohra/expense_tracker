@@ -332,28 +332,31 @@
 
         <!-- VIEW 6: DEVICES, PAIRING, CONFLICTS & BACKUPS -->
         <section id="view-devices" class="view-panel" style="display:none;">
-          <div class="panel" style="background:var(--hero-gradient); border-color:var(--border-strong);">
-            <div class="panel-title" style="margin-bottom:6px;">How to Pair Phone &harr; Laptop</div>
-            <div style="font-size:12.5px; color:var(--text-muted); line-height:1.55;">
-              1. On your <strong>Laptop</strong>, open <strong>Devices &amp; Sync</strong> &rarr; tap <strong>Pair New Device</strong>.<br/>
-              2. On your <strong>Phone</strong>, tap <strong>Join via QR Code</strong> and paste the QR JSON, <em>or</em> enter your Laptop's Wi-Fi URL below (e.g. <code>http://192.168.1.x:3000</code>) and tap <strong>Save Sync URL</strong>.
-            </div>
-          </div>
-
           <div class="panel">
             <div class="panel-header">
-              <div class="panel-title">Current Device Identity</div>
-              <div style="display:flex; gap:8px;">
-                <button class="btn btn-secondary btn-sm" id="btn-join-qr">Join via QR Code</button>
-                <button class="btn btn-primary btn-sm" id="btn-pair-new">Pair New Device</button>
+              <div class="panel-title">This Device</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" id="btn-find-nearby">Find Nearby</button>
+                <button class="btn btn-secondary btn-sm" id="btn-join-qr">Scan QR</button>
+                <button class="btn btn-secondary btn-sm" id="btn-pair-new">Show QR</button>
               </div>
             </div>
             <div id="current-device-card" class="wallet-card"></div>
-            <div id="diagnostics-box" style="margin-top:12px; font-size:12px; color:var(--text-dim);"></div>
-            <div style="margin-top:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-              <input type="url" id="apk-server-url-input" class="input-field" placeholder="PC Server URL for APK sync (e.g. http://192.168.1.70:3000)" style="flex:1; min-width:220px;" />
-              <button class="btn btn-secondary btn-sm" id="btn-save-server-url">Save Sync URL</button>
+            <details style="margin-top:10px; font-size:12px; color:var(--text-dim);">
+              <summary style="cursor:pointer; user-select:none;">Advanced: Connect by IP</summary>
+              <div style="margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <input type="url" id="apk-server-url-input" class="input-field" placeholder="http://192.168.1.70:3000" style="flex:1; min-width:180px;" />
+                <button class="btn btn-secondary btn-sm" id="btn-save-server-url">Save</button>
+              </div>
+            </details>
+          </div>
+
+          <div class="panel" id="nearby-devices-panel" style="display:none;">
+            <div class="panel-header">
+              <div class="panel-title">Nearby on Wi-Fi</div>
+              <span id="nearby-scan-status" style="font-size:12px; color:var(--text-dim);"></span>
             </div>
+            <div id="nearby-devices-list" class="wallets-grid"></div>
           </div>
 
           <div class="panel">
@@ -363,7 +366,7 @@
             <div id="paired-devices-list" class="wallets-grid"></div>
           </div>
 
-          <div class="panel">
+          <div class="panel" id="conflicts-panel" style="display:none;">
             <div class="panel-header">
               <div class="panel-title">Sync Conflicts</div>
             </div>
@@ -633,22 +636,24 @@
   <!-- MODAL: JOIN PAIRING VIA QR PAYLOAD -->
   <div class="modal-overlay" id="modal-join-pairing">
     <div class="modal-box">
-      <div class="modal-title"><span>Join Device Pairing</span><button class="modal-close" data-close="modal-join-pairing">&times;</button></div>
+      <div class="modal-title"><span>Scan QR to Pair</span><button class="modal-close" data-close="modal-join-pairing">&times;</button></div>
       <div class="form-stack">
         <div id="qr-scanner-box" style="display:none; position:relative; border-radius:var(--radius); overflow:hidden; border:1px solid var(--border); background:#000;">
-          <video id="qr-scanner-video" playsinline autoplay muted style="width:100%; max-height:240px; object-fit:cover; display:block;"></video>
-          <div id="qr-scan-status" style="padding:8px 12px; font-size:12px; color:#eef2f6; background:rgba(15,17,21,0.85); text-align:center;">Point camera at Laptop QR code...</div>
+          <video id="qr-scanner-video" playsinline autoplay muted style="width:100%; max-height:260px; object-fit:cover; display:block;"></video>
+          <div id="qr-scan-status" style="padding:8px 12px; font-size:12px; color:#eef2f6; background:rgba(15,17,21,0.85); text-align:center;">Point camera at the QR code on your other device</div>
         </div>
         <div style="display:flex; gap:8px;">
           <button type="button" class="btn btn-primary btn-sm" id="btn-start-qr-scan" style="flex:1;">Open Camera Scanner</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-stop-qr-scan" style="display:none;">Stop Camera</button>
         </div>
-        <div>
-          <label class="field-label">Or Paste Scanned QR Payload JSON</label>
-          <textarea id="join-qr-input" class="input-field" rows="4" placeholder='{"session_id": "...", "pairing_token": "...", "host": "192.168.1.x", "port": 3000}' style="font-family:monospace; font-size:11.5px;"></textarea>
-        </div>
+        <details style="font-size:12px; color:var(--text-dim);">
+          <summary style="cursor:pointer; user-select:none;">Manual: Paste QR code text</summary>
+          <div style="margin-top:8px; display:flex; flex-direction:column; gap:8px;">
+            <textarea id="join-qr-input" class="input-field" rows="3" placeholder='Paste QR code text here...' style="font-family:monospace; font-size:11.5px;"></textarea>
+            <button type="button" class="btn btn-primary btn-block" id="btn-confirm-join-qr">Pair Device</button>
+          </div>
+        </details>
       </div>
-      <button type="button" class="btn btn-primary btn-block" id="btn-confirm-join-qr">Verify &amp; Join Pairing</button>
     </div>
   </div>
 
