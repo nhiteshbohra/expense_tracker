@@ -7,10 +7,13 @@ import { renderCharts } from './charts.js';
 import {
   openModal,
   closeModal,
+  setTxnType,
   openTxnModal,
   openGoalFundsModal,
   openDebtPayModal,
-  bindModalHandlers
+  bindModalHandlers,
+  getOrderedCategories,
+  syncTxnCategoryUI
 } from './modals.js';
 
 const VIEW_TITLES = {
@@ -702,21 +705,13 @@ function populateDropdowns() {
   });
   document.getElementById('filter-wallet').innerHTML = '<option value="">All Wallets</option>' + walletOptsPlain;
 
-  const tops = state.categories.filter((c) => !c.parent_id);
-  const orderedCats = [];
-  tops.forEach((top) => {
-    orderedCats.push({ ...top, label: top.name });
-    state.categories
-      .filter((sub) => sub.parent_id === top.id)
-      .forEach((sub) => orderedCats.push({ ...sub, label: `↳ ${sub.name}` }));
-  });
-  state.categories.filter((c) => c.parent_id && !tops.some((t) => t.id === c.parent_id)).forEach((c) => orderedCats.push({ ...c, label: c.name }));
-
+  const orderedCats = getOrderedCategories();
   const catOpts = orderedCats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.label)}</option>`).join('');
-  ['txn-category', 'rec-category', 'tpl-category'].forEach((id) => {
+  ['rec-category', 'tpl-category'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = catOpts;
   });
+  syncTxnCategoryUI();
   const expCatOpts = orderedCats
     .filter((c) => c.type === 'Expense')
     .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.label)}</option>`)
@@ -1135,9 +1130,70 @@ window.addEventListener('DOMContentLoaded', () => {
         showToast('✓', 'Category deleted');
         await loadAllData();
         renderManageCategories(state.manageCatTab || 'Expense');
+        if (document.getElementById('modal-pick-category')?.classList.contains('open')) {
+          renderCategoryPicker(state.pickCatTab || 'Expense', document.getElementById('pick-cat-search')?.value || '');
+        }
       } catch (err) { showToast('!', err.message); }
     }));
   }
+
+  function renderCategoryPicker(type = 'Expense', query = '') {
+    state.pickCatTab = type;
+    document.querySelectorAll('[data-pick-cat-tab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.pickCatTab === type);
+    });
+    const list = document.getElementById('pick-categories-list');
+    if (!list) return;
+    const q = query.trim().toLowerCase();
+    const currentSelected = document.getElementById('txn-category')?.value || '';
+    const items = getOrderedCategories(type).filter((c) => !q || c.name.toLowerCase().includes(q));
+    if (!items.length) {
+      list.innerHTML = `<div class="settings-row"><div class="settings-row-text"><span class="settings-row-sub">${q ? 'No matching categories.' : `No ${type} categories yet — tap ⚙ Manage to add one.`}</span></div></div>`;
+      return;
+    }
+    list.innerHTML = items.map((c) => {
+      const isSelected = c.name === currentSelected && type === state.txnType;
+      return `
+        <button type="button" class="settings-row cat-pick-row${c.isSub ? ' sub' : ''}${isSelected ? ' active' : ''}" data-pick-cat="${escapeHtml(c.name)}">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="cat-dot" style="background:${escapeHtml(c.color || '#059669')};"></span>
+            <span class="settings-row-title">${escapeHtml(c.name)}</span>
+          </div>
+          ${isSelected ? '<span class="cat-pick-check">✓</span>' : '<span class="settings-chevron">›</span>'}
+        </button>
+      `;
+    }).join('');
+
+    list.querySelectorAll('[data-pick-cat]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const chosen = row.dataset.pickCat;
+        if (type !== state.txnType) setTxnType(type);
+        syncTxnCategoryUI(chosen);
+        closeModal('modal-pick-category');
+      });
+    });
+  }
+
+  document.getElementById('btn-pick-category')?.addEventListener('click', () => {
+    const searchEl = document.getElementById('pick-cat-search');
+    if (searchEl) searchEl.value = '';
+    const activeType = state.txnType === 'Income' ? 'Income' : 'Expense';
+    renderCategoryPicker(activeType, '');
+    openModal('modal-pick-category');
+  });
+  document.getElementById('pick-cat-search')?.addEventListener('input', (e) => {
+    renderCategoryPicker(state.pickCatTab || 'Expense', e.target.value);
+  });
+  document.querySelectorAll('[data-pick-cat-tab]').forEach((b) => {
+    b.addEventListener('click', () => {
+      renderCategoryPicker(b.dataset.pickCatTab, document.getElementById('pick-cat-search')?.value || '');
+    });
+  });
+  document.getElementById('btn-pick-cat-manage')?.addEventListener('click', () => {
+    const tab = state.pickCatTab || (state.txnType === 'Income' ? 'Income' : 'Expense');
+    renderManageCategories(tab);
+    openModal('modal-manage-categories');
+  });
 
   document.querySelectorAll('[data-cat-tab]').forEach((b) => {
     b.addEventListener('click', () => renderManageCategories(b.dataset.catTab));
@@ -1169,6 +1225,9 @@ window.addEventListener('DOMContentLoaded', () => {
       closeModal('modal-category');
       await loadAllData();
       renderManageCategories(type);
+      if (document.getElementById('modal-pick-category')?.classList.contains('open')) {
+        renderCategoryPicker(type, document.getElementById('pick-cat-search')?.value || '');
+      }
     } catch (err) { showToast('!', err.message); }
   });
 

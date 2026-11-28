@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - ECDH `P-256` `ephemeral_public_key` generation in `localStore.js` `joinRemotePairing` and `127.0.0.1:3000` USB `adb reverse` fallback in `discoverNearby`, verified live between `hitsh-LOQ-15ARP9` and `Android-Phone` (`android-cdbc4d5c`).
 - Full standalone Android APK parity in `localStore.js` & `api.js` for device identity, pairing (`discoverNearby`, `pairWithNearbyHost`, `joinRemotePairing`, `createPairing`, `syncPeer`), conflicts, and backups, plus `android:usesCleartextTraffic="true"` for LAN Wi-Fi sync.
 - Transaction Ledger pagination (`#btn-load-more-txns`), local bundled offline `Chart.js` + `qrcode-generator` + `jsQR` (zero external CDN scripts), retained failed-sync recovery queue (`mm_failed_queue`), per-peer discovery sync lock, and accessible pinch-to-zoom viewport.
+- Dedicated Reference-style **Select Category** sheet (`#modal-pick-category`) inside Expense/Income transaction entry with `Expense | Income` tabs, live search, indented subcategories, and a 1-tap `⚙ Manage` shortcut to add, edit/rename, delete, or nest subcategories without leaving the transaction flow.
 
 ### Changed
 - Refined dark & light color palettes (`#0f1115` / `#171a21` slate-charcoal dark surfaces, softer `#34d399` emerald & `#fb7185` coral-rose semantic colors, and subtle `--hero-gradient` on balance hero cards).
@@ -29,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - None.
 
 ### Fixed
-- None.
+- Scoped transaction type `.segment-btn` toggling to `#modal-txn` and filtered `#txn-category` strictly by active transaction type (`Expense` vs `Income`) so Income entries no longer default to Expense categories.
 
 ### Security
 - None.

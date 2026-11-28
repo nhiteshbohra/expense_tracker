@@ -524,7 +524,14 @@
         </div>
         <div id="field-category-wrapper">
           <label class="field-label">Category</label>
-          <select id="txn-category" class="select-field"></select>
+          <button type="button" id="btn-pick-category" class="select-field cat-picker-trigger">
+            <span class="cat-picker-value">
+              <span class="cat-dot" id="pick-cat-dot"></span>
+              <span id="pick-cat-label">Select Category</span>
+            </span>
+            <span class="settings-chevron">›</span>
+          </button>
+          <select id="txn-category" class="select-field" style="display:none;"></select>
         </div>
         <div>
           <label class="field-label" id="label-wallet">Wallet</label>
@@ -736,7 +743,27 @@
     </div>
   </div>
 
-  <!-- MODAL: ADD CATEGORY -->
+  <!-- MODAL: SELECT CATEGORY (Reference-style Picker) -->
+  <div class="modal-overlay" id="modal-pick-category">
+    <div class="modal-box modal-txn-sheet">
+      <div class="modal-title modal-txn-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="modal-close" data-close="modal-pick-category" aria-label="Back">&larr;</button>
+          <span>Select Category</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-pick-cat-manage" aria-label="Manage Category">⚙ Manage</button>
+      </div>
+      <div class="segmented-control" id="pick-cat-tabs" style="grid-template-columns:1fr 1fr;">
+        <button type="button" class="segment-btn active Expense" data-pick-cat-tab="Expense">Expense</button>
+        <button type="button" class="segment-btn Income" data-pick-cat-tab="Income">Income</button>
+      </div>
+      <div style="margin-bottom:10px;">
+        <input type="search" id="pick-cat-search" class="input-field" placeholder="Search categories..." autocomplete="off" />
+      </div>
+      <div class="settings-list" id="pick-categories-list" style="margin-bottom:0; max-height:62dvh; overflow-y:auto;"></div>
+    </div>
+  </div>
+
   <!-- MODAL: MANAGE CATEGORIES & SUBCATEGORIES -->
   <div class="modal-overlay" id="modal-manage-categories">
     <div class="modal-box modal-txn-sheet">

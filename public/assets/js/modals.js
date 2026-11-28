@@ -14,9 +14,47 @@ export function closeModal(id) {
   if (el) el.classList.remove('open');
 }
 
+export function getOrderedCategories(type = null) {
+  const cats = (state.categories || []).filter((c) => !type || c.type === type);
+  const tops = cats.filter((c) => !c.parent_id);
+  const ordered = [];
+  tops.forEach((top) => {
+    ordered.push({ ...top, label: top.name, isSub: false });
+    cats
+      .filter((sub) => sub.parent_id === top.id)
+      .forEach((sub) => ordered.push({ ...sub, label: `↳ ${sub.name}`, isSub: true }));
+  });
+  cats
+    .filter((c) => c.parent_id && !tops.some((t) => t.id === c.parent_id))
+    .forEach((c) => ordered.push({ ...c, label: c.name, isSub: false }));
+  return ordered;
+}
+
+export function syncTxnCategoryUI(preferredName = null) {
+  const sel = document.getElementById('txn-category');
+  const labelEl = document.getElementById('pick-cat-label');
+  const dotEl = document.getElementById('pick-cat-dot');
+  if (!sel || state.txnType === 'Transfer') return;
+
+  const ordered = getOrderedCategories(state.txnType);
+  const prevVal = preferredName || sel.value;
+  sel.innerHTML = '';
+  ordered.forEach((c) => {
+    const opt = document.createElement('option');
+    opt.value = c.name;
+    opt.textContent = c.label;
+    sel.appendChild(opt);
+  });
+
+  const matched = ordered.find((c) => c.name === prevVal) || ordered[0] || null;
+  sel.value = matched ? matched.name : '';
+  if (labelEl) labelEl.textContent = matched ? matched.name : 'No categories (tap to add)';
+  if (dotEl) dotEl.style.background = matched?.color || 'var(--text-dim)';
+}
+
 export function setTxnType(type) {
   state.txnType = type;
-  document.querySelectorAll('.segment-btn').forEach((b) => {
+  document.querySelectorAll('#modal-txn .segment-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.type === type);
   });
 
@@ -32,6 +70,7 @@ export function setTxnType(type) {
   if (catWrap) catWrap.style.display = isTransfer ? 'none' : 'block';
   if (targetWrap) targetWrap.style.display = isTransfer ? 'block' : 'none';
   if (labelWallet) labelWallet.textContent = isTransfer ? 'From Wallet' : 'Wallet';
+  if (!isTransfer) syncTxnCategoryUI();
 }
 
 export function openTxnModal(type = 'Expense', existingTxn = null) {
@@ -50,8 +89,8 @@ export function openTxnModal(type = 'Expense', existingTxn = null) {
     if (existingTxn.transfer_wallet) {
       document.getElementById('txn-transfer-wallet').value = existingTxn.transfer_wallet;
     }
-    if (existingTxn.category) {
-      document.getElementById('txn-category').value = existingTxn.category;
+    if (existingTxn.category && existingTxn.type !== 'Transfer') {
+      syncTxnCategoryUI(existingTxn.category);
     }
     const d = new Date(existingTxn.date);
     dtInput.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
