@@ -599,16 +599,16 @@
           <textarea id="txn-notes" class="input-field txn-form-control" rows="1" placeholder="Add a note…"></textarea>
         </div>
         <div class="txn-form-row" id="field-txn-recurring">
-          <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-muted); cursor:pointer;">
-            <input type="checkbox" id="txn-recurring-toggle" />
-            <span>Recurring</span>
-          </label>
-          <select id="txn-recurring-freq" class="select-field" style="width:auto; display:none; padding:6px 28px 6px 10px;">
-            <option value="daily">Daily</option>
-            <option value="weekly">Weekly</option>
-            <option value="monthly" selected>Monthly</option>
-            <option value="yearly">Yearly</option>
-          </select>
+          <label class="txn-form-label" for="txn-recurring-toggle">Recurring</label>
+          <div class="txn-form-control" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+            <input type="checkbox" id="txn-recurring-toggle" style="width:18px; height:18px; cursor:pointer;" />
+            <select id="txn-recurring-freq" class="select-field" style="width:auto; display:none; padding:6px 28px 6px 10px;">
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly" selected>Monthly</option>
+              <option value="yearly">Yearly</option>
+            </select>
+          </div>
         </div>
       </div>
       <button type="button" class="btn btn-primary btn-block desktop-only-btn" id="btn-save-txn">Save Transaction</button>
