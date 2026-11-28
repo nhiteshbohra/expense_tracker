@@ -393,6 +393,16 @@ export const localStore = {
     const self = localStore.getCurrentDevice();
     const session_id = `pair-${Date.now()}`;
     const pairing_token = Math.random().toString(36).slice(2, 10).toUpperCase();
+    let netHost = '0.0.0.0';
+    let netPort = 3000;
+    try {
+      const saved = localStorage.getItem('mm_server_url');
+      if (saved) {
+        const u = new URL(saved);
+        netHost = u.hostname;
+        netPort = Number(u.port) || 3000;
+      }
+    } catch {}
     const qr_payload = {
       session_id,
       pairing_token,
@@ -400,8 +410,8 @@ export const localStore = {
       device_name: self.device_name,
       platform: self.platform,
       fingerprint: self.fingerprint,
-      host: 'localhost',
-      port: 3000
+      host: netHost,
+      port: netPort
     };
     return {
       session_id,
@@ -417,21 +427,8 @@ export const localStore = {
     if (!qr_payload || !qr_payload.host || !qr_payload.port) {
       throw new Error('QR payload must include host and port');
     }
-    let targetHost = qr_payload.host;
-    let targetPort = qr_payload.port;
-    if (targetHost === 'localhost' || targetHost === '127.0.0.1') {
-      const savedUrl = localStorage.getItem('mm_server_url');
-      if (savedUrl) {
-        try {
-          const u = new URL(savedUrl);
-          targetHost = u.hostname;
-          targetPort = u.port || targetPort;
-        } catch {}
-      }
-      if (targetHost === 'localhost' || targetHost === '127.0.0.1') {
-        throw new Error('QR has localhost — regenerate QR on Laptop or save PC Wi-Fi URL first.');
-      }
-    }
+    const targetHost = qr_payload.host;
+    const targetPort = qr_payload.port;
     const self = localStore.getCurrentDevice();
     const baseUrl = `http://${targetHost}:${targetPort}`;
     const res = await fetch(`${baseUrl}/api/pairing/join`, {

@@ -1070,7 +1070,12 @@ window.addEventListener('DOMContentLoaded', () => {
   let activePairingSessionId = null;
   document.getElementById('btn-pair-new').addEventListener('click', async () => {
     try {
-      const inv = await api.createPairing({ host: window.location.hostname, port: Number(window.location.port) || 3000 });
+      const h = window.location.hostname;
+      const isLocal = !h || h === 'localhost' || h === '127.0.0.1' || h === '::1';
+      const inv = await api.createPairing({
+        ...(isLocal ? {} : { host: h }),
+        port: Number(window.location.port) || 3000
+      });
       activePairingSessionId = inv.session_id;
       const jsonStr = JSON.stringify(inv.qr_payload);
       document.getElementById('pairing-qr-json').value = JSON.stringify(inv.qr_payload, null, 2);
