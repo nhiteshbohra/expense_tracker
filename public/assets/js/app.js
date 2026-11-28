@@ -966,13 +966,46 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-wallet-csv-export')?.addEventListener('click', () => {
     document.getElementById('btn-export-csv').click();
   });
+
+  const updateSettingsLabels = () => {
+    const themeSub = document.getElementById('settings-theme-sub');
+    if (themeSub) {
+      const cur = document.documentElement.getAttribute('data-theme') || 'light';
+      themeSub.textContent = cur === 'dark' ? 'Dark' : 'Light';
+    }
+    const hideSub = document.getElementById('settings-hide-sub');
+    if (hideSub) hideSub.textContent = state.hideBalances ? 'Hidden' : 'Shown';
+    const startSub = document.getElementById('settings-startup-sub');
+    if (startSub) {
+      const savedStart = localStorage.getItem('mm_startup_view') || 'dashboard';
+      startSub.textContent = VIEW_TITLES[savedStart] || 'Statistic';
+    }
+  };
+  updateSettingsLabels();
+
+  document.querySelectorAll('[data-settings-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => switchView(btn.dataset.settingsJump));
+  });
+  document.getElementById('btn-settings-add-category')?.addEventListener('click', () => {
+    openModal('modal-category');
+  });
   document.getElementById('btn-settings-theme')?.addEventListener('click', () => {
     document.getElementById('btn-theme-toggle')?.click();
+    updateSettingsLabels();
   });
   document.getElementById('btn-settings-hide-bal')?.addEventListener('click', () => {
     state.hideBalances = !state.hideBalances;
     renderWallets();
+    updateSettingsLabels();
     showToast('✓', state.hideBalances ? 'Balances hidden' : 'Balances visible');
+  });
+  document.getElementById('btn-settings-startup')?.addEventListener('click', () => {
+    const order = ['dashboard', 'transactions', 'calendar', 'wallets'];
+    const cur = localStorage.getItem('mm_startup_view') || 'dashboard';
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    localStorage.setItem('mm_startup_view', next);
+    updateSettingsLabels();
+    showToast('✓', `Startup screen: ${VIEW_TITLES[next]}`);
   });
   document.getElementById('btn-settings-csv-in')?.addEventListener('click', () => {
     document.getElementById('btn-import-csv')?.click();
@@ -980,6 +1013,11 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-settings-csv-out')?.addEventListener('click', () => {
     document.getElementById('btn-export-csv')?.click();
   });
+
+  const savedStartView = localStorage.getItem('mm_startup_view');
+  if (savedStartView && VIEW_TITLES[savedStartView] && savedStartView !== 'dashboard') {
+    switchView(savedStartView);
+  }
 
   document.getElementById('btn-save-txn-top')?.addEventListener('click', () => {
     document.getElementById('btn-save-txn')?.click();

@@ -331,19 +331,44 @@
 
         <!-- VIEW 6: SETTINGS, DEVICES, PAIRING & BACKUPS -->
         <section id="view-devices" class="view-panel" style="display:none;">
-          <div class="panel">
-            <div class="panel-header">
-              <div class="panel-title">Preferences</div>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-settings-theme">Switch Theme (Light / Dark)</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-settings-hide-bal">Hide / Show Balances</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-settings-csv-in">Import CSV</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-settings-csv-out">Export CSV</button>
-            </div>
+          <div class="settings-section-label">MANAGEMENT</div>
+          <div class="settings-list">
+            <button type="button" class="settings-row" data-settings-jump="wallets">
+              <div class="settings-row-text"><span class="settings-row-title">Wallet</span><span class="settings-row-sub">Manage accounts &amp; transfers</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" id="btn-settings-add-category">
+              <div class="settings-row-text"><span class="settings-row-title">Category</span><span class="settings-row-sub">Add custom income or expense categories</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" data-settings-jump="budgets-goals">
+              <div class="settings-row-text"><span class="settings-row-title">Budget &amp; Goal</span><span class="settings-row-sub">Monthly limits, savings targets &amp; tags</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" data-settings-jump="debts-recurring">
+              <div class="settings-row-text"><span class="settings-row-title">Debt &amp; Recurring</span><span class="settings-row-sub">IOUs, loans &amp; scheduled bills</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
           </div>
 
-          <div class="panel">
+          <div class="settings-section-label">CONFIGURATION</div>
+          <div class="settings-list">
+            <button type="button" class="settings-row" id="btn-settings-theme">
+              <div class="settings-row-text"><span class="settings-row-title">Theme</span><span class="settings-row-sub" id="settings-theme-sub">System / Dark</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" id="btn-settings-hide-bal">
+              <div class="settings-row-text"><span class="settings-row-title">Hide Balances</span><span class="settings-row-sub" id="settings-hide-sub">Shown</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" id="btn-settings-startup">
+              <div class="settings-row-text"><span class="settings-row-title">Startup Screen</span><span class="settings-row-sub" id="settings-startup-sub">Statistic</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+          </div>
+
+          <div class="settings-section-label">SYNC &amp; DEVICES</div>
+          <div class="panel" style="margin-bottom:16px;">
             <div class="panel-header">
               <div class="panel-title">This Device</div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -384,13 +409,29 @@
             <div id="conflicts-list" class="txn-list"></div>
           </div>
 
+          <div class="settings-section-label">DATA &amp; BACKUP</div>
+          <div class="settings-list" style="margin-bottom:16px;">
+            <button type="button" class="settings-row" id="btn-settings-csv-in">
+              <div class="settings-row-text"><span class="settings-row-title">Import CSV</span><span class="settings-row-sub">Money Manager CSV (auto-deduplicated)</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" id="btn-settings-csv-out">
+              <div class="settings-row-text"><span class="settings-row-title">Export CSV</span><span class="settings-row-sub">Download all transactions</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" id="btn-create-backup">
+              <div class="settings-row-text"><span class="settings-row-title">Create Encrypted Backup</span><span class="settings-row-sub">AES-256-GCM snapshot</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" id="btn-open-restore">
+              <div class="settings-row-text"><span class="settings-row-title">Restore Backup</span><span class="settings-row-sub">Restore from .mmbak file</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+          </div>
+
           <div class="panel">
             <div class="panel-header">
-              <div class="panel-title">Encrypted Backups</div>
-              <div style="display:flex; gap:8px;">
-                <button class="btn btn-secondary btn-sm" id="btn-open-restore">Restore Backup</button>
-                <button class="btn btn-primary btn-sm" id="btn-create-backup">Create Encrypted Backup</button>
-              </div>
+              <div class="panel-title">Saved Backups</div>
             </div>
             <div id="backups-list" class="txn-list"></div>
           </div>
