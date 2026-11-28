@@ -5,6 +5,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Standalone Electron Desktop App wrapper (`electron/main.js`) and `electron-builder` targets (`build:win` -> `RupeeTrack-Windows-x64.exe`, `build:linux` -> `RupeeTrack-Linux-x64.AppImage`) so Windows and Linux launch in a native desktop window instead of a browser tab while keeping LAN/USB sync active on port `18473`.
 - Comprehensive `README.md` with Desktop Web UI and Android app screenshots (`docs/screenshots/*.png`) and platform setup guides.
 - Cross-platform GitHub Release workflow (`.github/workflows/release.yml`) with native Windows launcher (`scripts/windows/Launcher.cs` -> `Hermes-Expense-Tracker.exe`), Linux setup (`scripts/linux/install.sh`), and Android APK packaging.
 - High-resolution Money Manager app logo across Android launcher densities (`mipmap-*`), PWA manifest (`icon-192.png`, `icon-512.png`, `favicon.png`), and desktop sidebar.

@@ -22,21 +22,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Package ultra-lightweight Windows x64 + Launcher .exe
-        shell: powershell
+      - name: Install dependencies and build Windows Desktop .exe
         run: |
-          $stage = "RupeeTrack-Windows-x64"
-          New-Item -ItemType Directory -Force -Path "$stage\app" | Out-Null
-          Copy-Item "server.js", "package.json" "$stage\app\"
-          Copy-Item -Recurse "src", "public" "$stage\app\"
-          npm install --omit=dev --no-package-lock --prefix "$stage\app" express cors dotenv
-          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /reference:System.IO.Compression.FileSystem.dll /out:"$stage\RupeeTrack.exe" scripts\windows\Launcher.cs
-          python -c "import os, zipfile; z=zipfile.ZipFile('RupeeTrack-Windows-x64.zip','w',zipfile.ZIP_DEFLATED,compresslevel=9); [z.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f), '$stage').replace(os.sep, '/')) for r,_,fs in os.walk('$stage') for f in fs]; z.close()"
+          npm ci
+          npm run build:win
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
-          path: RupeeTrack-Windows-x64.zip
+          path: dist-desktop/RupeeTrack-Windows-x64.exe
 
   build-linux:
     runs-on: ubuntu-latest
@@ -45,20 +38,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Package ultra-lightweight Linux x64 setup
+      - name: Install dependencies and build Linux Desktop AppImage
         run: |
-          STAGE="RupeeTrack-Linux-x64"
-          mkdir -p "$STAGE/app"
-          cp server.js package.json "$STAGE/app/"
-          cp -r src public "$STAGE/app/"
-          npm install --omit=dev --no-package-lock --prefix "$STAGE/app" express cors dotenv
-          cp scripts/linux/install.sh "$STAGE/install.sh"
-          chmod +x "$STAGE/install.sh"
-          tar -czf RupeeTrack-Linux-x64.tar.gz "$STAGE"
+          npm ci
+          npm run build:linux
       - uses: actions/upload-artifact@v4
         with:
           name: linux-release
-          path: RupeeTrack-Linux-x64.tar.gz
+          path: dist-desktop/RupeeTrack-Linux-x64.AppImage
 
   build-android:
     runs-on: ubuntu-latest
@@ -97,12 +84,12 @@ jobs:
             TAG="${{ github.event.inputs.tag }}"
           fi
           gh release create "$TAG" \
-            dist/windows-release/RupeeTrack-Windows-x64.zip \
-            dist/linux-release/RupeeTrack-Linux-x64.tar.gz \
+            dist/windows-release/RupeeTrack-Windows-x64.exe \
+            dist/linux-release/RupeeTrack-Linux-x64.AppImage \
             dist/android-release/RupeeTrack.apk \
             --title "RupeeTrack $TAG" \
-            --notes "Cross-platform release for Windows (.exe), Linux (setup), Android (.apk), and Source Code." \
+            --notes "Standalone desktop & mobile apps for Windows (.exe), Linux (.AppImage), Android (.apk), and Source Code." \
             --latest || gh release upload "$TAG" \
-            dist/windows-release/RupeeTrack-Windows-x64.zip \
-            dist/linux-release/RupeeTrack-Linux-x64.tar.gz \
+            dist/windows-release/RupeeTrack-Windows-x64.exe \
+            dist/linux-release/RupeeTrack-Linux-x64.AppImage \
             dist/android-release/RupeeTrack.apk --clobber

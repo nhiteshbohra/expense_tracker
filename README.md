@@ -34,19 +34,17 @@ A fast, offline-first, cross-platform personal finance & expense tracker for **W
 
 Grab the latest installers and binaries from the [**GitHub Releases**](https://github.com/nhiteshbohra/expense-tracker/releases) page:
 
-### 1. Windows (`.exe`)
-1. Download `RupeeTrack-Windows-x64.zip` (~2 MB) from Releases and extract it.
-2. Double-click **`RupeeTrack.exe`** — it uses your installed Node.js `>= 22` (or auto-downloads a portable runtime once on first launch), starts the server on port `18473`, and opens the Web UI in your browser.
+### 1. Windows (Standalone `.exe` Desktop App)
+1. Download **`RupeeTrack-Windows-x64.exe`** from Releases.
+2. Double-click to launch **RupeeTrack** in its own standalone desktop window (no browser tab or Node.js install required), with LAN/USB phone sync running on port `18473`.
 
-### 2. Linux Setup
-1. Download `RupeeTrack-Linux-x64.tar.gz` from Releases.
-2. Extract and run the installer:
+### 2. Linux (Standalone `.AppImage` Desktop App)
+1. Download **`RupeeTrack-Linux-x64.AppImage`** from Releases.
+2. Make it executable and launch:
    ```bash
-   tar -xzf RupeeTrack-Linux-x64.tar.gz
-   cd RupeeTrack-Linux-x64
-   ./install.sh
+   chmod +x RupeeTrack-Linux-x64.AppImage
+   ./RupeeTrack-Linux-x64.AppImage
    ```
-3. Launch **`rupeetrack`** from your terminal or application menu.
 
 ### 3. Android (`.apk`)
 1. Download **`RupeeTrack.apk`** from Releases onto your Android phone and install it (or install via USB: `adb install -r RupeeTrack.apk`).

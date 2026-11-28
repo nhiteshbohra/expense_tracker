@@ -19,6 +19,7 @@ node_modules/
 
 # Packaged binaries
 *.apk
+dist-desktop/
 
 # Logs & temp files
 *.log
