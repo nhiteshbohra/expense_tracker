@@ -1345,6 +1345,79 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  document.getElementById('btn-check-updates')?.addEventListener('click', async () => {
+    const sub = document.getElementById('settings-update-sub');
+    if (sub) sub.textContent = 'Checking GitHub Releases...';
+    try {
+      let info;
+      if (isCapacitorNative()) {
+        const resp = await fetch('https://api.github.com/repos/nhiteshbohra/expense_tracker/releases/latest');
+        if (!resp.ok) throw new Error(`Check failed (${resp.status})`);
+        const rel = await resp.json();
+        const apk = (rel.assets || []).find((a) => /\.apk$/i.test(a.name));
+        const latest = rel.tag_name || 'v1.0.0';
+        const cur = '1.0.0';
+        const a = String(latest).replace(/^v/i, '').split('.').map(Number);
+        const b = cur.split('.').map(Number);
+        const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+        info = {
+          currentVersion: `v${cur}`,
+          latestVersion: latest,
+          updateAvailable: newer,
+          releaseUrl: rel.html_url,
+          assetName: apk?.name || null,
+          downloadUrl: apk?.browser_download_url || rel.html_url
+        };
+      } else {
+        const resp = await fetch('/api/app/update-check');
+        if (!resp.ok) throw new Error(`Check failed (${resp.status})`);
+        info = await resp.json();
+      }
+
+      if (!info.updateAvailable) {
+        if (sub) sub.textContent = `Up to date (${info.currentVersion})`;
+        return;
+      }
+
+      if (sub) sub.textContent = `Update available: ${info.latestVersion}`;
+      openOptionPicker({
+        title: `Update ${info.latestVersion} Available`,
+        options: [
+          ...(info.downloadUrl ? [{ value: 'install', label: `Download & Install (${info.assetName || info.latestVersion})` }] : []),
+          { value: 'open', label: 'View Release on GitHub' }
+        ],
+        onSelect: async (choice) => {
+          if (choice === 'open') {
+            window.open(info.releaseUrl, '_blank');
+            return;
+          }
+          if (isCapacitorNative()) {
+            window.open(info.downloadUrl || info.releaseUrl, '_blank');
+            return;
+          }
+          if (sub) sub.textContent = `Downloading ${info.latestVersion}...`;
+          const applyResp = await fetch('/api/app/apply-update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ downloadUrl: info.downloadUrl, assetName: info.assetName })
+          });
+          const res = await applyResp.json();
+          if (!applyResp.ok) throw new Error(res.error || 'Update failed');
+          if (sub) {
+            sub.textContent = res.status === 'restarting'
+              ? 'Restarting with update...'
+              : res.status === 'installer_launched'
+                ? 'Installer launched'
+                : `Downloaded to ${res.path}`;
+          }
+        }
+      });
+    } catch (err) {
+      if (sub) sub.textContent = 'Version 1.0.0';
+      showToast('!', err.message || 'Unable to check for updates');
+    }
+  });
+
   document.getElementById('btn-txn-add-preset')?.addEventListener('click', () => openTemplateModal());
   document.getElementById('btn-open-new-preset')?.addEventListener('click', () => openTemplateModal());
 

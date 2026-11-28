@@ -21,7 +21,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "appimage"],
+    "targets": ["nsis", "appimage", "deb"],
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"

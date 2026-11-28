@@ -38,13 +38,16 @@ Grab the latest installers and binaries from the [**GitHub Releases**](https://g
 1. Download **`RupeeTrack-Windows-x64.exe`** from Releases.
 2. Double-click to launch **RupeeTrack** in its own standalone desktop window (no browser tab or Node.js install required), with LAN/USB phone sync running on port `18473`.
 
-### 2. Linux (Standalone `.AppImage` Desktop App)
-1. Download **`RupeeTrack-Linux-x64.AppImage`** from Releases.
-2. Make it executable and launch:
-   ```bash
-   chmod +x RupeeTrack-Linux-x64.AppImage
-   ./RupeeTrack-Linux-x64.AppImage
-   ```
+### 2. Linux (`.deb` App Shortcut Recommended, or `.AppImage`)
+- **Ubuntu / Debian / Mint / Pop!_OS (Recommended — installs directly into your Application Menu with no terminal):**
+  ```bash
+  sudo apt install ./RupeeTrack-Linux-x64.deb
+  ```
+- **Universal AppImage:**
+  ```bash
+  chmod +x RupeeTrack-Linux-x64.AppImage
+  ./RupeeTrack-Linux-x64.AppImage
+  ```
 
 ### 3. Android (`.apk`)
 1. Download **`RupeeTrack.apk`** from Releases onto your Android phone and install it (or install via USB: `adb install -r RupeeTrack.apk`).

@@ -44,14 +44,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - name: Install dependencies and build Linux Tauri AppImage
+      - name: Install dependencies and build Linux Tauri AppImage & DEB
         run: |
           npm ci
-          npx tauri build --bundles appimage
+          npx tauri build --bundles appimage,deb
       - uses: actions/upload-artifact@v4
         with:
           name: linux-release
-          path: src-tauri/target/release/bundle/appimage/*.AppImage
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
 
   build-android:
     runs-on: ubuntu-latest
@@ -91,13 +93,16 @@ jobs:
           fi
           mv dist/windows-release/*-setup.exe dist/windows-release/RupeeTrack-Windows-x64.exe
           mv dist/linux-release/*.AppImage dist/linux-release/RupeeTrack-Linux-x64.AppImage
+          mv dist/linux-release/*.deb dist/linux-release/RupeeTrack-Linux-x64.deb
           gh release create "$TAG" \
             dist/windows-release/RupeeTrack-Windows-x64.exe \
             dist/linux-release/RupeeTrack-Linux-x64.AppImage \
+            dist/linux-release/RupeeTrack-Linux-x64.deb \
             dist/android-release/RupeeTrack.apk \
             --title "RupeeTrack $TAG" \
-            --notes "Lightweight Tauri v2 desktop & mobile apps for Windows (.exe), Linux (.AppImage), Android (.apk), and Source Code." \
+            --notes "Lightweight Tauri v2 desktop & mobile apps for Windows (.exe), Linux (.deb & .AppImage), Android (.apk), and Source Code." \
             --latest || gh release upload "$TAG" \
             dist/windows-release/RupeeTrack-Windows-x64.exe \
             dist/linux-release/RupeeTrack-Linux-x64.AppImage \
+            dist/linux-release/RupeeTrack-Linux-x64.deb \
             dist/android-release/RupeeTrack.apk --clobber
