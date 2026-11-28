@@ -71,7 +71,10 @@ export function syncTxnWalletUI() {
     if (bdg) bdg.innerHTML = renderIconBadge(w.icon || 'wallet', w.color || '#059669', 24);
   }
 
-  const tw = findW(tSel?.value);
+  let tw = findW(tSel?.value);
+  if (tw && w && tw.name === w.name && active.length > 1) {
+    tw = active.find((item) => item.name !== w.name) || tw;
+  }
   if (tw && tSel) {
     tSel.value = tw.name;
     const lbl = document.getElementById('pick-transfer-label');
