@@ -92,8 +92,8 @@ jobs:
             TAG="${{ github.event.inputs.tag }}"
           fi
           mv dist/windows-release/*-setup.exe dist/windows-release/RupeeTrack-Windows-x64.exe
-          mv dist/linux-release/*.AppImage dist/linux-release/RupeeTrack-Linux-x64.AppImage
-          mv dist/linux-release/*.deb dist/linux-release/RupeeTrack-Linux-x64.deb
+          mv dist/linux-release/appimage/*.AppImage dist/linux-release/RupeeTrack-Linux-x64.AppImage
+          mv dist/linux-release/deb/*.deb dist/linux-release/RupeeTrack-Linux-x64.deb
           gh release create "$TAG" \
             dist/windows-release/RupeeTrack-Windows-x64.exe \
             dist/linux-release/RupeeTrack-Linux-x64.AppImage \
