@@ -1,7 +1,7 @@
 'use strict';
 
 import { state, escapeHtml, formatINR, formatDate, showToast, renderIconBadge, renderIconGrid, CURRENCY_META, getCurrencySymbol } from './state.js';
-import { api, flushOfflineQueue, getPendingSyncCount, saveSnapshotCache, loadSnapshotCache } from './api.js';
+import { api, flushOfflineQueue, getPendingSyncCount, saveSnapshotCache, loadSnapshotCache, resetRemoteCircuitBreaker } from './api.js';
 import { handleCalcPress } from './calculator.js';
 import { renderCharts } from './charts.js';
 import {
@@ -122,11 +122,16 @@ async function loadDevicesAndSyncView() {
 
     const selfCard = document.getElementById('current-device-card');
     if (selfCard) {
+      selfCard.className = 'settings-list';
+      selfCard.style.marginBottom = '0';
       selfCard.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <div>
-            <div class="wallet-name">${escapeHtml(self.device_name)}</div>
-            <div style="font-size:12px; color:var(--text-dim);">${escapeHtml(self.platform)}</div>
+        <div class="settings-row" style="cursor:default;">
+          <div style="display:flex; align-items:center; gap:10px;">
+            ${renderIconBadge(self.platform === 'Android' ? 'smartphone' : 'landmark', '#3b92ff', 30)}
+            <div class="settings-row-text">
+              <span class="settings-row-title">${escapeHtml(self.device_name)}</span>
+              <span class="settings-row-sub">${escapeHtml(self.platform)} · This device</span>
+            </div>
           </div>
           <button class="btn btn-secondary btn-sm" id="btn-rename-self">Rename</button>
         </div>
@@ -140,58 +145,73 @@ async function loadDevicesAndSyncView() {
 
     const devList = document.getElementById('paired-devices-list');
     if (devList) {
+      devList.className = 'settings-list';
+      devList.style.marginBottom = '0';
       devList.innerHTML = devices.length === 0
-        ? '<span style="color:var(--text-dim); font-size:13px;">No paired devices yet. Tap Find Nearby or Scan QR.</span>'
+        ? '<div class="settings-row" style="cursor:default;"><span class="settings-row-sub">No paired devices yet. Tap Find Nearby or Scan QR.</span></div>'
         : devices.map((d) => `
-          <div class="wallet-card">
-            <div class="wallet-top">
-              <span class="wallet-name">${escapeHtml(d.device_name)}</span>
-              <span class="txn-badge">${escapeHtml(d.status)}</span>
+          <div class="settings-row" style="cursor:default;">
+            <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+              ${renderIconBadge(d.platform === 'Android' ? 'smartphone' : 'landmark', d.status === 'Paired' ? '#10b981' : '#64748b', 30)}
+              <div class="settings-row-text" style="min-width:0;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span class="settings-row-title">${escapeHtml(d.device_name)}</span>
+                  <span class="device-status-pill ${escapeHtml(d.status)}">${escapeHtml(d.status)}</span>
+                </div>
+                <span class="settings-row-sub">${escapeHtml(d.platform)} · Last sync: ${d.last_sync_at ? formatDate(d.last_sync_at) : 'Never'}</span>
+              </div>
             </div>
-            <div style="font-size:12px; color:var(--text-dim);">
-              <div>${escapeHtml(d.platform)} · ${escapeHtml(d.fingerprint)}</div>
-              <div>Last sync: ${d.last_sync_at ? formatDate(d.last_sync_at) : 'Never'}</div>
-            </div>
-            <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-              ${d.status === 'Paired' ? `<button class="btn btn-secondary btn-sm btn-dev-sync" data-id="${escapeHtml(d.device_id)}">Sync Now</button>` : ''}
-              <button class="btn btn-secondary btn-sm btn-dev-rename" data-id="${escapeHtml(d.device_id)}" data-name="${escapeHtml(d.device_name)}">Rename</button>
-              ${d.status === 'Paired' ? `<button class="btn btn-secondary btn-sm btn-dev-pause" data-id="${escapeHtml(d.device_id)}">Pause</button>` : ''}
-              ${d.status === 'Paused' ? `<button class="btn btn-secondary btn-sm btn-dev-resume" data-id="${escapeHtml(d.device_id)}">Resume</button>` : ''}
-              ${d.status !== 'Revoked' ? `<button class="btn btn-secondary btn-sm btn-dev-revoke" data-id="${escapeHtml(d.device_id)}" style="color:var(--expense);">Revoke</button>` : `<button class="btn btn-secondary btn-sm btn-dev-delete" data-id="${escapeHtml(d.device_id)}" style="color:var(--expense);">Remove</button>`}
+            <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+              ${d.status === 'Paired' ? `<button type="button" class="btn btn-primary btn-sm btn-dev-sync" data-id="${escapeHtml(d.device_id)}">Sync</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm btn-dev-more" data-id="${escapeHtml(d.device_id)}">⋯</button>
             </div>
           </div>
         `).join('');
 
       devList.querySelectorAll('.btn-dev-sync').forEach((b) => b.addEventListener('click', async () => {
         try {
+          resetRemoteCircuitBreaker();
           const res = await api.syncPeer(b.dataset.id);
           showToast('✓', `Synced (${res.pulled} pulled, ${res.pushed} pushed)`);
           loadAllData();
           loadDevicesAndSyncView();
         } catch (err) { showToast('!', err.message); }
       }));
-      devList.querySelectorAll('.btn-dev-rename').forEach((b) => b.addEventListener('click', () => {
-        state.renameTarget = { kind: 'peer', id: b.dataset.id };
-        document.getElementById('rename-device-input').value = b.dataset.name || '';
-        openModal('modal-rename-device');
-      }));
-      devList.querySelectorAll('.btn-dev-pause').forEach((b) => b.addEventListener('click', async () => {
-        await api.pauseDevice(b.dataset.id);
-        loadDevicesAndSyncView();
-      }));
-      devList.querySelectorAll('.btn-dev-resume').forEach((b) => b.addEventListener('click', async () => {
-        await api.resumeDevice(b.dataset.id);
-        loadDevicesAndSyncView();
-      }));
-      devList.querySelectorAll('.btn-dev-revoke').forEach((b) => b.addEventListener('click', async () => {
-        await api.revokeDevice(b.dataset.id);
-        showToast('✓', 'Device revoked');
-        loadDevicesAndSyncView();
-      }));
-      devList.querySelectorAll('.btn-dev-delete').forEach((b) => b.addEventListener('click', async () => {
-        await api.deleteDevice(b.dataset.id);
-        showToast('✓', 'Device removed');
-        loadDevicesAndSyncView();
+      devList.querySelectorAll('.btn-dev-more').forEach((b) => b.addEventListener('click', () => {
+        const d = devices.find((x) => x.device_id === b.dataset.id);
+        if (!d) return;
+        const opts = [
+          { value: 'rename', label: 'Rename Device' },
+          ...(d.status === 'Paired' ? [{ value: 'pause', label: 'Pause Sync' }] : []),
+          ...(d.status === 'Paused' ? [{ value: 'resume', label: 'Resume Sync' }] : []),
+          ...(d.status !== 'Revoked' ? [{ value: 'revoke', label: 'Disconnect / Revoke' }] : [{ value: 'delete', label: 'Remove Device' }])
+        ];
+        openOptionPicker({
+          title: d.device_name,
+          options: opts,
+          selected: '',
+          onSelect: async (action) => {
+            if (action === 'rename') {
+              state.renameTarget = { kind: 'peer', id: d.device_id };
+              document.getElementById('rename-device-input').value = d.device_name || '';
+              openModal('modal-rename-device');
+            } else if (action === 'pause') {
+              await api.pauseDevice(d.device_id);
+              loadDevicesAndSyncView();
+            } else if (action === 'resume') {
+              await api.resumeDevice(d.device_id);
+              loadDevicesAndSyncView();
+            } else if (action === 'revoke') {
+              await api.revokeDevice(d.device_id);
+              showToast('✓', 'Device disconnected');
+              loadDevicesAndSyncView();
+            } else if (action === 'delete') {
+              await api.deleteDevice(d.device_id);
+              showToast('✓', 'Device removed');
+              loadDevicesAndSyncView();
+            }
+          }
+        });
       }));
     }
 
@@ -1162,23 +1182,77 @@ window.addEventListener('DOMContentLoaded', () => {
     renderManageCategories(state.manageCatTab || 'Expense');
     openModal('modal-manage-categories');
   });
+  function openOptionPicker({ title, options, selected, onSelect }) {
+    const titleEl = document.getElementById('option-picker-title');
+    const listEl = document.getElementById('option-picker-list');
+    if (!listEl) return;
+    if (titleEl) titleEl.textContent = title;
+    listEl.innerHTML = options.map((opt) => `
+      <button type="button" class="settings-row cat-pick-row${opt.value === selected ? ' active' : ''}" data-opt-val="${escapeHtml(opt.value)}">
+        <span class="settings-row-title">${escapeHtml(opt.label)}</span>
+        ${opt.value === selected ? '<span class="cat-pick-check">✓</span>' : '<span class="settings-chevron">›</span>'}
+      </button>
+    `).join('');
+    listEl.querySelectorAll('[data-opt-val]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        closeModal('modal-option-picker');
+        await onSelect(btn.dataset.optVal);
+      });
+    });
+    openModal('modal-option-picker');
+  }
+
   document.getElementById('btn-settings-theme')?.addEventListener('click', () => {
-    document.getElementById('btn-theme-toggle')?.click();
-    updateSettingsLabels();
+    const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    openOptionPicker({
+      title: 'Theme',
+      selected: cur,
+      options: [
+        { value: 'light', label: 'Light Mode' },
+        { value: 'dark', label: 'Dark Mode' }
+      ],
+      onSelect: (val) => {
+        document.documentElement.setAttribute('data-theme', val);
+        localStorage.setItem('theme', val);
+        updateSettingsLabels();
+        renderCharts();
+        showToast('✓', `Theme set to ${val === 'dark' ? 'Dark' : 'Light'}`);
+      }
+    });
   });
   document.getElementById('btn-settings-hide-bal')?.addEventListener('click', () => {
-    state.hideBalances = !state.hideBalances;
-    renderWallets();
-    updateSettingsLabels();
-    showToast('✓', state.hideBalances ? 'Balances hidden' : 'Balances visible');
+    openOptionPicker({
+      title: 'Hide Balances',
+      selected: state.hideBalances ? 'hide' : 'show',
+      options: [
+        { value: 'show', label: 'Show Balances' },
+        { value: 'hide', label: 'Hide Balances (••••••)' }
+      ],
+      onSelect: (val) => {
+        state.hideBalances = val === 'hide';
+        renderWallets();
+        updateSettingsLabels();
+        showToast('✓', state.hideBalances ? 'Balances hidden' : 'Balances visible');
+      }
+    });
   });
   document.getElementById('btn-settings-startup')?.addEventListener('click', () => {
-    const order = ['dashboard', 'transactions', 'calendar', 'wallets'];
     const cur = localStorage.getItem('mm_startup_view') || 'dashboard';
-    const next = order[(order.indexOf(cur) + 1) % order.length];
-    localStorage.setItem('mm_startup_view', next);
-    updateSettingsLabels();
-    showToast('✓', `Startup screen: ${VIEW_TITLES[next]}`);
+    openOptionPicker({
+      title: 'Startup Screen',
+      selected: cur,
+      options: [
+        { value: 'dashboard', label: 'Statistic' },
+        { value: 'transactions', label: 'Transactions' },
+        { value: 'calendar', label: 'Calendar' },
+        { value: 'wallets', label: 'Wallet' }
+      ],
+      onSelect: (val) => {
+        localStorage.setItem('mm_startup_view', val);
+        updateSettingsLabels();
+        showToast('✓', `Startup screen: ${VIEW_TITLES[val]}`);
+      }
+    });
   });
   document.getElementById('btn-settings-csv-in')?.addEventListener('click', () => {
     document.getElementById('btn-import-csv')?.click();
@@ -1321,7 +1395,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  document.getElementById('btn-manage-tpl').addEventListener('click', () => openTemplateModal());
+  document.getElementById('btn-manage-tpl')?.addEventListener('click', () => openTemplateModal());
   document.getElementById('btn-txn-add-preset')?.addEventListener('click', () => openTemplateModal());
   document.getElementById('btn-open-new-preset')?.addEventListener('click', () => openTemplateModal());
 
@@ -1586,6 +1660,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const val = document.getElementById('apk-server-url-input').value.trim().replace(/\/+$/, '');
     if (val) localStorage.setItem('mm_server_url', val);
     else localStorage.removeItem('mm_server_url');
+    resetRemoteCircuitBreaker();
     showToast('✓', val ? `Sync server set to ${val}` : 'Cleared custom sync URL');
     syncAndLoad();
   });

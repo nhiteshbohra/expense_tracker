@@ -615,8 +615,8 @@ test('T4-06: Frontend DOM landmarks, interactive modal IDs, XSS escaping, and no
       'modal-debt',
       'recurring-container',
       'btn-add-recurring',
-      'quick-chips-container',
-      'btn-manage-tpl',
+      'txn-quick-chips-container',
+      'btn-txn-add-preset',
       'modal-txn',
       'calc-input'
     ];

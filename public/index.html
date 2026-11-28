@@ -103,17 +103,6 @@
       <main class="container">
         <!-- VIEW 1: DASHBOARD -->
         <section id="view-dashboard" class="view-panel">
-          <!-- Quick 1-Tap Presets -->
-          <div class="quick-chips-wrapper">
-            <div class="quick-chips-header">
-              <span>Quick Log Presets</span>
-              <div style="display:flex; gap:10px; align-items:center;">
-                <button type="button" class="btn-icon-sm" id="btn-manage-presets" style="color:var(--text-dim); font-weight:600;">⚙ Manage</button>
-                <button type="button" class="btn-icon-sm" id="btn-manage-tpl" style="color:var(--accent); font-weight:600;">+ Add Preset</button>
-              </div>
-            </div>
-            <div class="quick-chips" id="quick-chips-container"></div>
-          </div>
           <div class="stats-grid">
             <div class="stat-card">
               <div class="stat-label">Net Balance</div>
@@ -537,17 +526,19 @@
         <button type="button" class="segment-btn active Expense" data-type="Expense">Expense</button>
         <button type="button" class="segment-btn Transfer" data-type="Transfer">Transfer</button>
       </div>
-      <div class="form-stack">
-        <div>
-          <label class="field-label">Date &amp; Time</label>
-          <input type="datetime-local" id="txn-datetime" class="input-field" />
+      <div class="txn-form-list">
+        <div class="txn-form-row">
+          <label class="txn-form-label" for="txn-datetime">Date</label>
+          <input type="datetime-local" id="txn-datetime" class="input-field txn-form-control" />
         </div>
-        <div class="calc-container" style="margin-bottom:0;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <label class="field-label" style="margin-bottom:0;">Amount (₹)</label>
-            <button type="button" class="btn-icon-sm" id="btn-toggle-calc" style="color:var(--accent); font-size:12px; font-weight:600;">Keypad</button>
+        <div class="txn-form-row" style="flex-direction:column; align-items:stretch;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+            <label class="txn-form-label" for="calc-input">Amount</label>
+            <div style="display:flex; align-items:center; gap:8px; flex:1;">
+              <input type="text" inputmode="decimal" id="calc-input" class="calc-display" placeholder="0" style="margin-bottom:0; flex:1;" />
+              <button type="button" class="btn-icon-sm" id="btn-toggle-calc" style="color:var(--accent); font-size:12px; font-weight:600;">Keypad</button>
+            </div>
           </div>
-          <input type="text" inputmode="decimal" id="calc-input" class="calc-display" placeholder="0" style="margin-bottom:0;" />
           <div class="calc-pad collapsed" id="calc-pad" style="margin-top:8px;">
             <button type="button" class="calc-btn" data-calc="7">7</button>
             <button type="button" class="calc-btn" data-calc="8">8</button>
@@ -569,13 +560,9 @@
             <button type="button" class="calc-btn eq" data-calc="=" style="grid-column: span 2;">=</button>
           </div>
         </div>
-        <div>
-          <label class="field-label">Description</label>
-          <input type="text" id="txn-memo" class="input-field" placeholder="Short description" />
-        </div>
-        <div id="field-category-wrapper">
-          <label class="field-label">Category</label>
-          <button type="button" id="btn-pick-category" class="select-field cat-picker-trigger">
+        <div class="txn-form-row" id="field-category-wrapper">
+          <label class="txn-form-label">Category</label>
+          <button type="button" id="btn-pick-category" class="select-field cat-picker-trigger txn-form-control">
             <span class="cat-picker-value">
               <span class="cat-dot" id="pick-cat-dot"></span>
               <span id="pick-cat-label">Select Category</span>
@@ -584,9 +571,9 @@
           </button>
           <select id="txn-category" class="select-field" style="display:none;"></select>
         </div>
-        <div>
-          <label class="field-label" id="label-wallet">Wallet</label>
-          <button type="button" id="btn-pick-wallet" class="select-field cat-picker-trigger">
+        <div class="txn-form-row">
+          <label class="txn-form-label" id="label-wallet">Wallet</label>
+          <button type="button" id="btn-pick-wallet" class="select-field cat-picker-trigger txn-form-control">
             <span class="cat-picker-value">
               <span id="pick-wallet-badge"></span>
               <span id="pick-wallet-label">UPI</span>
@@ -595,9 +582,9 @@
           </button>
           <select id="txn-wallet" class="select-field" style="display:none;"></select>
         </div>
-        <div id="field-transfer-target" style="display:none;">
-          <label class="field-label">To Wallet</label>
-          <button type="button" id="btn-pick-transfer-wallet" class="select-field cat-picker-trigger">
+        <div class="txn-form-row" id="field-transfer-target" style="display:none;">
+          <label class="txn-form-label">To Wallet</label>
+          <button type="button" id="btn-pick-transfer-wallet" class="select-field cat-picker-trigger txn-form-control">
             <span class="cat-picker-value">
               <span id="pick-transfer-badge"></span>
               <span id="pick-transfer-label">Cash</span>
@@ -606,18 +593,22 @@
           </button>
           <select id="txn-transfer-wallet" class="select-field" style="display:none;"></select>
         </div>
-        <div id="field-transfer-fee" style="display:none;">
-          <label class="field-label">Transfer Fee</label>
-          <input type="number" id="txn-fee" class="input-field" placeholder="0" min="0" step="0.01" />
+        <div class="txn-form-row" id="field-transfer-fee" style="display:none;">
+          <label class="txn-form-label" for="txn-fee">Fee</label>
+          <input type="number" id="txn-fee" class="input-field txn-form-control" placeholder="0" min="0" step="0.01" />
         </div>
-        <div>
-          <label class="field-label">Memo / Note</label>
-          <textarea id="txn-notes" class="input-field" rows="2" placeholder="Add a note..."></textarea>
+        <div class="txn-form-row">
+          <label class="txn-form-label" for="txn-memo">Description</label>
+          <input type="text" id="txn-memo" class="input-field txn-form-control" placeholder="Short description" />
         </div>
-        <div id="field-txn-recurring" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 0;">
+        <div class="txn-form-row">
+          <label class="txn-form-label" for="txn-notes">Memo</label>
+          <textarea id="txn-notes" class="input-field txn-form-control" rows="1" placeholder="Add a note…"></textarea>
+        </div>
+        <div class="txn-form-row" id="field-txn-recurring">
           <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-muted); cursor:pointer;">
             <input type="checkbox" id="txn-recurring-toggle" />
-            <span>Repeat automatically</span>
+            <span>Recurring</span>
           </label>
           <select id="txn-recurring-freq" class="select-field" style="width:auto; display:none; padding:6px 28px 6px 10px;">
             <option value="daily">Daily</option>
@@ -626,16 +617,26 @@
             <option value="yearly">Yearly</option>
           </select>
         </div>
-        <div>
-          <label class="field-label">Receipt Photo (Optional)</label>
-          <div style="display:flex; align-items:center; gap:10px;">
-            <input type="file" id="txn-receipt-input" accept="image/*" style="font-size:12px; color:var(--text-dim); max-width:220px;" />
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-receipt" style="display:none;">Remove</button>
+        <div class="txn-form-row" style="flex-direction:column; align-items:stretch;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+            <span class="txn-form-label">Photo</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <input type="file" id="txn-receipt-input" accept="image/*" style="font-size:12px; color:var(--text-dim); max-width:200px;" />
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-receipt" style="display:none;">Remove</button>
+            </div>
           </div>
           <img id="txn-receipt-preview" alt="Receipt preview" style="display:none; margin-top:8px; max-height:110px; border-radius:8px; border:1px solid var(--border);" />
         </div>
       </div>
       <button type="button" class="btn btn-primary btn-block desktop-only-btn" id="btn-save-txn">Save Transaction</button>
+    </div>
+  </div>
+
+  <!-- MODAL: OPTION PICKER (Theme, Hide Balances, Startup Screen, Device Actions) -->
+  <div class="modal-overlay" id="modal-option-picker">
+    <div class="modal-box">
+      <div class="modal-title"><span id="option-picker-title">Select Option</span><button class="modal-close" data-close="modal-option-picker">&times;</button></div>
+      <div class="settings-list" id="option-picker-list" style="margin-bottom:0;"></div>
     </div>
   </div>
 

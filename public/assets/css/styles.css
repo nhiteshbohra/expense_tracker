@@ -987,6 +987,44 @@ body {
 .btn:active, .quick-chip:active, .nav-btn:active, .fab-add:active {
   transform: scale(0.97);
 }
+.txn-form-list {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.txn-form-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.txn-form-row:last-child { border-bottom: none; }
+.txn-form-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+  min-width: 82px;
+  flex-shrink: 0;
+}
+.txn-form-control {
+  flex: 1;
+  min-width: 0;
+}
+.device-status-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-dim);
+}
+.device-status-pill.Paired { background: var(--income-bg); color: var(--income); }
+.device-status-pill.Paused { background: rgba(245, 158, 11, 0.14); color: var(--warning); }
+.device-status-pill.Revoked { background: var(--expense-bg); color: var(--expense); }
 
 /* Accessibility & Reduced Motion */
 button:focus-visible, input:focus-visible, select:focus-visible {

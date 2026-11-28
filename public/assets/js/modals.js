@@ -129,9 +129,9 @@ export function setTxnType(type) {
   const targetWrap = document.getElementById('field-transfer-target');
   const feeWrap = document.getElementById('field-transfer-fee');
   const labelWallet = document.getElementById('label-wallet');
-  if (catWrap) catWrap.style.display = isTransfer ? 'none' : 'block';
-  if (targetWrap) targetWrap.style.display = isTransfer ? 'block' : 'none';
-  if (feeWrap) feeWrap.style.display = isTransfer ? 'block' : 'none';
+  if (catWrap) catWrap.style.display = isTransfer ? 'none' : 'flex';
+  if (targetWrap) targetWrap.style.display = isTransfer ? 'flex' : 'none';
+  if (feeWrap) feeWrap.style.display = isTransfer ? 'flex' : 'none';
   if (labelWallet) labelWallet.textContent = isTransfer ? 'From Wallet' : 'Wallet';
   if (!isTransfer) syncTxnCategoryUI();
   syncTxnWalletUI();

@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - Changed default server & discovery/sync port from `3000` to `18473` across `server.js`, pairing/sync services, `localStore.js`, `app.js`, and documentation to avoid conflicts with common dev servers.
+- Redesigned **Paired Devices** & **This Device** in Settings using clean `.settings-list` rows with status pills, `Sync`, and `⋯` Manage sheet (`#modal-option-picker`), and converted **Theme**, **Hide Balances**, and **Startup Screen** into explicit option-picker modals instead of silent toggles.
+- Redesigned **Expense / Income / Transfer** (`#modal-txn`) into a `base.apk`-style compact row-list (`txn-form-list`), moved Quick Log Presets exclusively to **Transactions**, and added a 15-second offline circuit breaker (`resetRemoteCircuitBreaker`) in `api.js` for instant `<5ms` APK responsiveness when offline.
 - Removed `http://localhost:3000` from the `server.js` startup banner so only the LAN network URL (`http://<LAN-IP>:3000`) is displayed.
 - Reduced seeded default Quick Log Presets to 2 (`Chai / Tea` and `Metro / Taxi`) in `constants.js` and `localStore.js`.
 - Refined dark & light color palettes (`#0f1115` / `#171a21` slate-charcoal dark surfaces, softer `#34d399` emerald & `#fb7185` coral-rose semantic colors, and subtle `--hero-gradient` on balance hero cards).

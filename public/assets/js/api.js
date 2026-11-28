@@ -4,6 +4,11 @@ import { localStore } from './localStore.js';
 
 const QUEUE_KEY = 'mm_offline_queue_v1';
 const CACHE_KEY = 'mm_snapshot_cache_v1';
+let _remoteDownUntil = 0;
+
+export function resetRemoteCircuitBreaker() {
+  _remoteDownUntil = 0;
+}
 
 function isCapacitorStandalone() {
   return typeof window !== 'undefined' && Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -140,13 +145,16 @@ export function getFailedSyncQueue() {
 }
 
 async function withNativeFallback(fnName, remoteFn, ...args) {
-  if (isCapacitorStandalone() && !getApiBase()) {
+  if (isCapacitorStandalone() && (!getApiBase() || Date.now() < _remoteDownUntil)) {
     return localStore[fnName](...args);
   }
   try {
-    return await remoteFn(...args);
+    const res = await remoteFn(...args);
+    _remoteDownUntil = 0;
+    return res;
   } catch (err) {
     if (isCapacitorStandalone() && !err.status && typeof localStore[fnName] === 'function') {
+      _remoteDownUntil = Date.now() + 15000;
       return localStore[fnName](...args);
     }
     throw err;
