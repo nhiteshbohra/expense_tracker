@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - None.
 
 ### Removed
-- None.
+- Removed dead DOM/CSS/export references (`#quick-chips-container`, `#btn-manage-tpl`, `#btn-manage-presets`, unused `.calc-container` rule, and unused `getFailedSyncQueue` export), and deduplicated peer disconnect cleanup into `notifyPeerRevokeAndCleanup()` in `localStore.js`.
 
 ### Fixed
 - Added Android 12+ `Theme.SplashScreen` launcher icon & background (`styles.xml`), in-app launch splash (`#app-launch-splash`), `sheetSlideUp` modal animations, and `base.apk`-aligned semantic accent/expense color tokens (`#3b92ff` / `#f73242`).

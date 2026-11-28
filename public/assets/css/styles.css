@@ -526,7 +526,6 @@ body {
 .segment-btn.active.Transfer { background: #475569; color: #ffffff; }
 
 /* Calculator */
-.calc-container { margin-bottom: 14px; }
 .calc-display {
   width: 100%;
   background: var(--bg);

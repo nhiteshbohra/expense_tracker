@@ -136,14 +136,6 @@ export async function flushOfflineQueue() {
   return { flushed, remaining: remaining.length };
 }
 
-export function getFailedSyncQueue() {
-  try {
-    return JSON.parse(localStorage.getItem('mm_failed_queue') || '[]');
-  } catch {
-    return [];
-  }
-}
-
 async function withNativeFallback(fnName, remoteFn, ...args) {
   if (isCapacitorStandalone() && (!getApiBase() || Date.now() < _remoteDownUntil)) {
     return localStore[fnName](...args);

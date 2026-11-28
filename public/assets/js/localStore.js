@@ -127,6 +127,16 @@ function computeSummary(db) {
   };
 }
 
+function notifyPeerRevokeAndCleanup(target) {
+  if (!target || !target.host || !target.port) return;
+  const targetUrl = `http://${target.host}:${target.port}`;
+  if (localStorage.getItem('mm_server_url') === targetUrl) {
+    localStorage.removeItem('mm_server_url');
+  }
+  const self = localStore.getCurrentDevice();
+  fetch(`${targetUrl}/api/devices/${encodeURIComponent(self.device_id)}/revoke`, { method: 'POST' }).catch(() => {});
+}
+
 export const localStore = {
   getSummary: () => computeSummary(load()),
   getTransactions: (params = {}) => {
@@ -505,14 +515,7 @@ export const localStore = {
     const target = (db.devices || []).find((d) => d.device_id === id);
     db.devices = (db.devices || []).filter((d) => d.device_id !== id);
     save(db);
-    if (target && target.host && target.port) {
-      const targetUrl = `http://${target.host}:${target.port}`;
-      if (localStorage.getItem('mm_server_url') === targetUrl) {
-        localStorage.removeItem('mm_server_url');
-      }
-      const self = localStore.getCurrentDevice();
-      fetch(`${targetUrl}/api/devices/${encodeURIComponent(self.device_id)}/revoke`, { method: 'POST' }).catch(() => {});
-    }
+    notifyPeerRevokeAndCleanup(target);
     return { ok: true };
   },
   pauseDevice: (id) => {
@@ -532,14 +535,7 @@ export const localStore = {
     const target = (db.devices || []).find((d) => d.device_id === id);
     db.devices = (db.devices || []).map((d) => (d.device_id === id ? { ...d, status: 'Revoked' } : d));
     save(db);
-    if (target && target.host && target.port) {
-      const targetUrl = `http://${target.host}:${target.port}`;
-      if (localStorage.getItem('mm_server_url') === targetUrl) {
-        localStorage.removeItem('mm_server_url');
-      }
-      const self = localStore.getCurrentDevice();
-      fetch(`${targetUrl}/api/devices/${encodeURIComponent(self.device_id)}/revoke`, { method: 'POST' }).catch(() => {});
-    }
+    notifyPeerRevokeAndCleanup(target);
     return { ok: true };
   },
   createPairing: () => {

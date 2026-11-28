@@ -396,13 +396,10 @@ function openWalletDetailModal(walletId) {
 }
 
 function renderQuickChips() {
-  const targets = [
-    document.getElementById('quick-chips-container'),
-    document.getElementById('txn-quick-chips-container')
-  ].filter(Boolean);
-  if (targets.length === 0) return;
+  const container = document.getElementById('txn-quick-chips-container');
+  if (!container) return;
 
-  const html = state.templates.length === 0
+  container.innerHTML = state.templates.length === 0
     ? '<span style="font-size:12.5px; color:var(--text-dim);">No quick presets yet.</span>'
     : state.templates
         .map((tpl) => `
@@ -413,28 +410,25 @@ function renderQuickChips() {
         `)
         .join('');
 
-  targets.forEach((container) => {
-    container.innerHTML = html;
-    container.querySelectorAll('.quick-chip').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const tpl = state.templates.find((t) => t.id === Number(btn.dataset.tplId));
-        if (!tpl) return;
-        try {
-          const res = await api.createTransaction({
-            date: new Date().toISOString(),
-            type: tpl.type,
-            category: tpl.category,
-            amount: tpl.amount,
-            wallet: tpl.wallet,
-            memo: tpl.memo || tpl.name
-          });
-          const label = tpl.name;
-          showToast(res && res._queued ? '⏳' : '✓', res && res._queued ? `Queued ${label} for sync` : `Logged ${label} (${formatINR(tpl.amount)})`);
-          await loadAllData();
-        } catch (err) {
-          showToast('!', err.message);
-        }
-      });
+  container.querySelectorAll('.quick-chip').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const tpl = state.templates.find((t) => t.id === Number(btn.dataset.tplId));
+      if (!tpl) return;
+      try {
+        const res = await api.createTransaction({
+          date: new Date().toISOString(),
+          type: tpl.type,
+          category: tpl.category,
+          amount: tpl.amount,
+          wallet: tpl.wallet,
+          memo: tpl.memo || tpl.name
+        });
+        const label = tpl.name;
+        showToast(res && res._queued ? '⏳' : '✓', res && res._queued ? `Queued ${label} for sync` : `Logged ${label} (${formatINR(tpl.amount)})`);
+        await loadAllData();
+      } catch (err) {
+        showToast('!', err.message);
+      }
     });
   });
 }
@@ -938,10 +932,7 @@ function renderAllViews() {
   renderWallets();
   renderQuickChips();
   if (document.getElementById('modal-manage-presets')?.classList.contains('open')) {
-    const list = document.getElementById('manage-presets-list');
-    if (list) {
-      document.getElementById('btn-manage-presets')?.click();
-    }
+    document.getElementById('btn-txn-manage-presets')?.click();
   }
   renderTransactions();
   renderCalendar();
@@ -1396,7 +1387,6 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  document.getElementById('btn-manage-tpl')?.addEventListener('click', () => openTemplateModal());
   document.getElementById('btn-txn-add-preset')?.addEventListener('click', () => openTemplateModal());
   document.getElementById('btn-open-new-preset')?.addEventListener('click', () => openTemplateModal());
 
@@ -1437,10 +1427,6 @@ window.addEventListener('DOMContentLoaded', () => {
     }));
   }
 
-  document.getElementById('btn-manage-presets')?.addEventListener('click', () => {
-    renderManagePresets();
-    openModal('modal-manage-presets');
-  });
   document.getElementById('btn-txn-manage-presets')?.addEventListener('click', () => {
     renderManagePresets();
     openModal('modal-manage-presets');
