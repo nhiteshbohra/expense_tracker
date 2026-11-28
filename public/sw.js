@@ -1,16 +1,20 @@
 // Money Manager Service Worker
-const CACHE_NAME = 'mm-cache-v2';
+const CACHE_NAME = 'mm-cache-v3';
 const ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
   '/assets/css/styles.css',
   '/assets/js/state.js',
+  '/assets/js/localStore.js',
   '/assets/js/api.js',
   '/assets/js/calculator.js',
   '/assets/js/charts.js',
   '/assets/js/modals.js',
-  '/assets/js/app.js'
+  '/assets/js/app.js',
+  '/assets/js/vendor/chart.umd.min.js',
+  '/assets/js/vendor/qrcode.min.js',
+  '/assets/js/vendor/jsqr.js'
 ];
 
 self.addEventListener('install', (e) => {

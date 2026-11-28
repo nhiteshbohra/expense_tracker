@@ -51,10 +51,10 @@ function updateSyncBadge() {
     label.textContent = `Conflict (${state.openConflictsCount})`;
   } else if (pending > 0) {
     pill.className = 'sync-pill offline';
-    label.textContent = `Pending Changes (${pending})`;
+    label.textContent = `${pending} waiting`;
   } else {
     pill.className = 'sync-pill online';
-    label.textContent = 'Synced';
+    label.textContent = 'Up to date';
   }
 }
 
@@ -77,9 +77,6 @@ function switchView(viewName) {
   if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || 'Overview';
   const mobTitleEl = document.getElementById('mobile-topbar-title');
   if (mobTitleEl) mobTitleEl.textContent = VIEW_TITLES[viewName] || 'Money Manager';
-
-  const qcWrap = document.querySelector('.quick-chips-wrapper');
-  if (qcWrap) qcWrap.style.display = (viewName === 'dashboard' || viewName === 'transactions') ? 'block' : 'none';
 
   if (viewName === 'dashboard') renderCharts();
   if (viewName === 'calendar') renderCalendar();
@@ -422,6 +419,11 @@ function renderTransactions() {
   if (incEl) incEl.textContent = formatINR(inc);
   if (expEl) expEl.textContent = formatINR(exp);
   if (totEl) totEl.textContent = formatINR(inc - exp);
+
+  const pagBar = document.getElementById('txn-pagination-bar');
+  if (pagBar) {
+    pagBar.style.display = state.transactions.length < (state.totalTransactions || 0) ? 'block' : 'none';
+  }
 }
 
 function renderCalendar() {
@@ -1364,6 +1366,26 @@ window.addEventListener('DOMContentLoaded', () => {
   ['search-input', 'filter-type', 'filter-wallet', 'filter-cat', 'filter-from', 'filter-to'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener(id === 'search-input' ? 'input' : 'change', applyFilters);
+  });
+  document.getElementById('btn-load-more-txns')?.addEventListener('click', async () => {
+    try {
+      const res = await api.getTransactions({
+        search: document.getElementById('search-input').value.trim(),
+        type: document.getElementById('filter-type').value,
+        wallet: document.getElementById('filter-wallet').value,
+        category: document.getElementById('filter-cat').value,
+        from: document.getElementById('filter-from').value,
+        to: document.getElementById('filter-to').value,
+        offset: state.transactions.length,
+        limit: 200
+      });
+      const more = res.transactions || [];
+      state.transactions = [...state.transactions, ...more];
+      state.totalTransactions = res.total || state.transactions.length;
+      renderTransactions();
+    } catch (err) {
+      showToast('!', err.message);
+    }
   });
   document.getElementById('btn-clear-filters').addEventListener('click', () => {
     ['search-input', 'filter-type', 'filter-wallet', 'filter-cat', 'filter-from', 'filter-to'].forEach((id) => {

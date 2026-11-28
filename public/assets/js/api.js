@@ -111,12 +111,25 @@ export async function flushOfflineQueue() {
         remaining.push(...queue.slice(i));
         break;
       }
-      // Validation error on replay: drop invalid item so it doesn't block queue
+      // Retain rejected item in failed queue for inspection/recovery rather than silent data loss
+      try {
+        const failed = JSON.parse(localStorage.getItem('mm_failed_queue') || '[]');
+        failed.push({ ...item, error: err.message || `HTTP ${err.status}`, failedAt: Date.now() });
+        localStorage.setItem('mm_failed_queue', JSON.stringify(failed));
+      } catch {}
     }
   }
 
   writeQueue(remaining);
   return { flushed, remaining: remaining.length };
+}
+
+export function getFailedSyncQueue() {
+  try {
+    return JSON.parse(localStorage.getItem('mm_failed_queue') || '[]');
+  } catch {
+    return [];
+  }
 }
 
 async function withNativeFallback(fnName, remoteFn, ...args) {

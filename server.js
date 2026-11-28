@@ -40,11 +40,16 @@ function startServer({
     console.log('============================================================\n');
 
     if (process.env.ENABLE_DISCOVERY !== 'false') {
+      const inFlightSyncs = new Set();
       const discovery = createDiscoveryService({
         db,
         servicePort: activePort,
         onPeerDiscovered: (peer) => {
-          syncWithPeer(db, peer.device_id).catch(() => {});
+          if (!peer || !peer.device_id || inFlightSyncs.has(peer.device_id)) return;
+          inFlightSyncs.add(peer.device_id);
+          syncWithPeer(db, peer.device_id)
+            .catch(() => {})
+            .finally(() => inFlightSyncs.delete(peer.device_id));
         }
       });
       discovery.start();
