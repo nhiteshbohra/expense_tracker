@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **base.apk UI & Feature Parity Suite (Items A–G):** Category & Wallet icon gallery (`ICON_GALLERY`), Transaction Entry extras (Wallet Picker sheet, Transfer Fee, Notes, Receipt Photo attachment, Recurring toggle), Transaction Details sheet (`#modal-txn-detail` with Edit/Duplicate/Delete), Wallet Detail + Adjust Balance (`POST /api/wallets/:id/adjust`) + Archive/Restore Wallet, Daily Budget allowance + drill-down, Ongoing/Reached Goal tabs, All/Borrowed/Lent Debt tabs, Weekly Statistics breakdown tab, Passcode PIN lock, and Multi-Currency formatting.
 
 ### Changed
+- Changed default server & discovery/sync port from `3000` to `18473` across `server.js`, pairing/sync services, `localStore.js`, `app.js`, and documentation to avoid conflicts with common dev servers.
 - Removed `http://localhost:3000` from the `server.js` startup banner so only the LAN network URL (`http://<LAN-IP>:3000`) is displayed.
 - Reduced seeded default Quick Log Presets to 2 (`Chai / Tea` and `Metro / Taxi`) in `constants.js` and `localStore.js`.
 - Refined dark & light color palettes (`#0f1115` / `#171a21` slate-charcoal dark surfaces, softer `#34d399` emerald & `#fb7185` coral-rose semantic colors, and subtle `--hero-gradient` on balance hero cards).

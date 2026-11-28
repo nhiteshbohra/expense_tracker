@@ -21,7 +21,7 @@ function getLocalIp() {
 }
 
 function startServer({
-  port = process.env.PORT || 3000,
+  port = process.env.PORT || 18473,
   host = process.env.HOST || '0.0.0.0',
   dbPath = process.env.DB_PATH || path.join(__dirname, 'expenses.db'),
   csvPath = process.env.CSV_PATH,

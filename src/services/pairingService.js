@@ -52,7 +52,7 @@ function createPairingInvitation(db, { host, port } = {}) {
     fingerprint: identity.fingerprint,
     ephemeral_public_key: ecdh.publicKey,
     host: host || '127.0.0.1',
-    port: port || 3000,
+    port: port || 18473,
     expires_at: expiresAt
   };
 

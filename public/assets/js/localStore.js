@@ -410,7 +410,7 @@ export const localStore = {
   discoverNearby: async (onProgress) => {
     const found = [];
     const seenIds = new Set();
-    const probeHost = async (host, port = 3000) => {
+    const probeHost = async (host, port = 18473) => {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 700);
       try {
@@ -431,12 +431,12 @@ export const localStore = {
     if (saved) {
       try {
         const u = new URL(saved);
-        await probeHost(u.hostname, Number(u.port) || 3000);
+        await probeHost(u.hostname, Number(u.port) || 18473);
       } catch {}
     }
 
-    // Check USB-tunneled / loopback server (adb reverse tcp:3000 tcp:3000) first
-    await probeHost('127.0.0.1', 3000);
+    // Check USB-tunneled / loopback server (adb reverse tcp:18473 tcp:18473) first
+    await probeHost('127.0.0.1', 18473);
     if (found.length > 0) return found;
 
     const prefixes = ['192.168.1', '192.168.0', '192.168.29', '192.168.43', '10.0.0', '172.20.10', '192.168.2', '192.168.31', '192.168.137'];
@@ -444,7 +444,7 @@ export const localStore = {
       for (let start = 1; start <= 254; start += 25) {
         const batch = [];
         for (let i = start; i < Math.min(255, start + 25); i += 1) {
-          batch.push(probeHost(`${prefix}.${i}`, 3000));
+          batch.push(probeHost(`${prefix}.${i}`, 18473));
         }
         await Promise.all(batch);
       }
@@ -452,7 +452,7 @@ export const localStore = {
     }
     return found;
   },
-  pairWithNearbyHost: async (host, port = 3000) => {
+  pairWithNearbyHost: async (host, port = 18473) => {
     const baseUrl = `http://${host}:${port}`;
     const createRes = await fetch(`${baseUrl}/api/pairing/create`, {
       method: 'POST',
@@ -547,13 +547,13 @@ export const localStore = {
     const session_id = `pair-${Date.now()}`;
     const pairing_token = Math.random().toString(36).slice(2, 10).toUpperCase();
     let netHost = '0.0.0.0';
-    let netPort = 3000;
+    let netPort = 18473;
     try {
       const saved = localStorage.getItem('mm_server_url');
       if (saved) {
         const u = new URL(saved);
         netHost = u.hostname;
-        netPort = Number(u.port) || 3000;
+        netPort = Number(u.port) || 18473;
       }
     } catch {}
     const qr_payload = {
@@ -644,10 +644,10 @@ export const localStore = {
     if (savedUrl) {
       try {
         const u = new URL(savedUrl);
-        candidates.push({ host: u.hostname, port: Number(u.port) || 3000 });
+        candidates.push({ host: u.hostname, port: Number(u.port) || 18473 });
       } catch {}
     }
-    candidates.push({ host: '127.0.0.1', port: 3000 });
+    candidates.push({ host: '127.0.0.1', port: 18473 });
 
     let baseUrl = '';
     for (const c of candidates) {

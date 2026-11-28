@@ -237,7 +237,7 @@ function createSyncController({ db, sseService }) {
         fingerprint: identity.fingerprint,
         ephemeral_public_key: ecdh.publicKey,
         host: my_host || '127.0.0.1',
-        port: my_port || 3000
+        port: my_port || 18473
       })
     });
     const joinJson = await joinRes.json();

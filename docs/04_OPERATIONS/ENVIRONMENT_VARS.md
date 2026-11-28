@@ -4,7 +4,7 @@ Every environment variable utilized by this system MUST be declared in this regi
 
 | Variable Name | Required | Default | Sensitivity | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `PORT` | Optional | `3000` | Public | HTTP port the Express server binds to |
+| `PORT` | Optional | `18473` | Public | HTTP port the Express server binds to |
 | `HOST` | Optional | `0.0.0.0` | Public | Network interface/host address the server binds to |
 | `DB_PATH` | Optional | `./expenses.db` | Internal | File path to the SQLite database file |
 | `CSV_PATH` | Optional | - | Internal | Optional path to a Money Manager CSV file for startup seeding |

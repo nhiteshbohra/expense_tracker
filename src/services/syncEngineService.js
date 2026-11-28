@@ -215,7 +215,7 @@ function getNetworkDiagnostics(db) {
     })),
     guidance: interfaces.length === 0
       ? 'No active LAN IPv4 interface detected. Connect both devices to the same Wi-Fi network.'
-      : 'Ensure router AP/client isolation is disabled and local firewall permits TCP port 3000 and UDP port 41234.'
+      : 'Ensure router AP/client isolation is disabled and local firewall permits TCP port 18473 and UDP port 41234.'
   };
 }
 

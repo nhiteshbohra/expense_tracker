@@ -1639,7 +1639,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const isLocal = !h || h === 'localhost' || h === '127.0.0.1' || h === '::1';
       const inv = await api.createPairing({
         ...(isLocal ? {} : { host: h }),
-        port: Number(window.location.port) || 3000
+        port: Number(window.location.port) || 18473
       });
       activePairingSessionId = inv.session_id;
       const jsonStr = JSON.stringify(inv.qr_payload);
@@ -1697,7 +1697,7 @@ window.addEventListener('DOMContentLoaded', () => {
           </div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
             <span style="font-size:12px; color:var(--text-dim);">${escapeHtml(d.host)}</span>
-            <button class="btn btn-primary btn-sm btn-pair-nearby" data-host="${escapeHtml(d.host)}" data-port="${Number(d.port) || 3000}">Pair</button>
+            <button class="btn btn-primary btn-sm btn-pair-nearby" data-host="${escapeHtml(d.host)}" data-port="${Number(d.port) || 18473}">Pair</button>
           </div>
         </div>
       `).join('');
@@ -1706,7 +1706,7 @@ window.addEventListener('DOMContentLoaded', () => {
           btn.disabled = true;
           btn.textContent = 'Pairing...';
           try {
-            const res = await api.pairWithNearbyHost(btn.dataset.host, Number(btn.dataset.port) || 3000);
+            const res = await api.pairWithNearbyHost(btn.dataset.host, Number(btn.dataset.port) || 18473);
             showToast('✓', `Paired with ${res.device?.device_name || btn.dataset.host}!`);
             if (res.device?.device_id) {
               await api.syncPeer(res.device.device_id).catch(() => {});
@@ -1828,7 +1828,7 @@ window.addEventListener('DOMContentLoaded', () => {
     try {
       stopQrScanner();
       const qr = JSON.parse(document.getElementById('join-qr-input').value.trim());
-      await api.joinRemotePairing(qr, window.location.hostname, Number(window.location.port) || 3000);
+      await api.joinRemotePairing(qr, window.location.hostname, Number(window.location.port) || 18473);
       showToast('✓', 'Joined pairing session! Approve on host device to finish.');
       closeModal('modal-join-pairing');
       loadDevicesAndSyncView();

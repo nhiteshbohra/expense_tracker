@@ -26,5 +26,5 @@ cp .env.example .env
 ```
 
 ## 3. Verification & First Boot Check
-- Open your browser to `http://localhost:3000` (or applicable port).
+- Open your browser to the printed LAN network URL (`http://<LAN-IP>:18473` or applicable port).
 - Verify response: Status 200 OK.
