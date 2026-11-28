@@ -35,8 +35,7 @@ function startServer({
     const localIp = getLocalIp();
     console.log('\n============================================================');
     console.log('⚡ Money Manager PWA & API Server running:');
-    console.log(`💻 PC Access:     http://localhost:${activePort}`);
-    console.log(`📱 Phone (Wi-Fi): http://${localIp}:${activePort}`);
+    console.log(`🌐 Network (PC & Phone): http://${localIp}:${activePort}`);
     console.log('============================================================\n');
 
     if (process.env.ENABLE_DISCOVERY !== 'false') {
