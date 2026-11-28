@@ -1,15 +1,74 @@
 'use strict';
 
+const dns = require('dns');
 const fs = require('fs');
+const https = require('https');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const pkg = require('../../package.json');
 
+if (typeof dns.setDefaultResultOrder === 'function') {
+  try {
+    dns.setDefaultResultOrder('ipv4first');
+  } catch (_) {}
+}
+
 const CURRENT_VERSION = pkg.version || '1.0.0';
 const REPO_SLUG = 'nhiteshbohra/expense_tracker';
 const GITHUB_RELEASES_API = `https://api.github.com/repos/${REPO_SLUG}/releases/latest`;
 const ALLOWED_DOWNLOAD_RE = /^https:\/\/github\.com\/nhiteshbohra\/expense[_-]tracker\/releases\/download\//i;
+
+/**
+ * IPv4-first HTTPS GET with redirect support (avoids undici IPv6 connect timeouts on dual-stack networks).
+ * Returns a fetch-compatible { ok, status, json(), arrayBuffer() } response.
+ */
+function httpsGetIpv4First(targetUrl, headers = {}, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(targetUrl);
+    const req = https.get(
+      {
+        hostname: parsed.hostname,
+        port: parsed.port || 443,
+        path: `${parsed.pathname}${parsed.search}`,
+        headers,
+        family: 4,
+        timeout: 20000
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
+          res.resume();
+          if (redirectsLeft <= 0) {
+            return reject(new Error('Too many redirects'));
+          }
+          const nextUrl = new URL(res.headers.location, targetUrl).toString();
+          return resolve(httpsGetIpv4First(nextUrl, headers, redirectsLeft - 1));
+        }
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            json: async () => JSON.parse(buf.toString('utf8')),
+            arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+          });
+        });
+        res.on('error', reject);
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error(`HTTPS request timed out (${parsed.hostname})`));
+    });
+    req.on('error', reject);
+  });
+}
+
+function defaultFetch(url, options = {}) {
+  return httpsGetIpv4First(url, options.headers || {});
+}
 
 function parseSemver(tag) {
   return String(tag || '0.0.0')
@@ -64,7 +123,7 @@ function scheduleAppExit({ env = process.env, killImpl = process.kill, exitImpl 
   if (timer && typeof timer.unref === 'function') timer.unref();
 }
 
-async function checkForUpdate({ fetchImpl = fetch, platform = process.platform, env = process.env } = {}) {
+async function checkForUpdate({ fetchImpl = defaultFetch, platform = process.platform, env = process.env } = {}) {
   const resp = await fetchImpl(GITHUB_RELEASES_API, {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'RupeeTrack-Updater' }
   });
@@ -89,7 +148,7 @@ async function checkForUpdate({ fetchImpl = fetch, platform = process.platform, 
 async function applyDesktopUpdate(
   { downloadUrl, assetName },
   {
-    fetchImpl = fetch,
+    fetchImpl = defaultFetch,
     spawnImpl = spawn,
     fsImpl = fs,
     platform = process.platform,
@@ -178,6 +237,7 @@ async function applyDesktopUpdate(
 module.exports = {
   CURRENT_VERSION,
   GITHUB_RELEASES_API,
+  httpsGetIpv4First,
   isNewerVersion,
   pickPlatformAsset,
   checkForUpdate,

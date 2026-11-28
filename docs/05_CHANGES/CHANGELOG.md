@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ## [1.0.1] - 2026-11-28
+### Fixed
+- Fixed GitHub release update check/download timeouts on IPv6-blackholed Wi-Fi networks (`UND_ERR_CONNECT_TIMEOUT`) by switching `src/services/updateService.js` to IPv4-first `https` (`family: 4`) with redirect handling.
+
 ### Removed
 - Removed remaining PWA assets (`public/manifest.json`, `public/sw.js`, `<link rel="manifest">` in `public/index.html`, and stale copies in `src-tauri/resources/public/`) so RupeeTrack operates purely as a standalone local desktop (Tauri) and Android (Capacitor) application with zero PWA integration.
 - Removed web-browser launchers (`scripts/windows/Launcher.cs`, `scripts/linux/install.sh`) and PWA Service Worker registration (`navigator.serviceWorker.register` in `app.js`) in favor of standalone Electron desktop apps (`RupeeTrack-Windows-x64.exe`, `RupeeTrack-Linux-x64.AppImage`) and Android (`RupeeTrack.apk`).
