@@ -941,41 +941,7 @@ body {
   background: var(--accent-soft);
 }
 
-/* Launch Splash & Smooth Transitions */
-.app-launch-splash {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  background: var(--bg);
-  transition: opacity 0.25s ease, visibility 0.25s ease;
-}
-.app-launch-splash.hidden {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-.launch-splash-logo {
-  width: 76px;
-  height: 76px;
-  border-radius: 20px;
-  box-shadow: var(--shadow-md);
-  animation: splashPop 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.launch-splash-title {
-  font-size: 18px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--text);
-}
-@keyframes splashPop {
-  from { opacity: 0; transform: scale(0.86); }
-  to { opacity: 1; transform: scale(1); }
-}
+/* Smooth Transitions */
 .modal-overlay.open .modal-box {
   animation: sheetSlideUp 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -1024,6 +990,15 @@ body {
 .device-status-pill.Paired { background: var(--income-bg); color: var(--income); }
 .device-status-pill.Paused { background: rgba(245, 158, 11, 0.14); color: var(--warning); }
 .device-status-pill.Revoked { background: var(--expense-bg); color: var(--expense); }
+.device-actions-drawer {
+  display: none;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 16px 14px;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+.device-actions-drawer.open { display: flex; }
 
 /* Accessibility & Reduced Motion */
 button:focus-visible, input:focus-visible, select:focus-visible {

@@ -170,24 +170,34 @@ async function loadDevicesAndSyncView() {
       devList.innerHTML = devices.length === 0
         ? '<div class="settings-row" style="cursor:default;"><span class="settings-row-sub">No paired devices yet. Tap Find Nearby or Scan QR.</span></div>'
         : devices.map((d) => `
-          <div class="settings-row" style="cursor:default;">
-            <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
-              ${renderIconBadge(d.platform === 'Android' ? 'smartphone' : 'landmark', d.status === 'Paired' ? '#10b981' : '#64748b', 30)}
-              <div class="settings-row-text" style="min-width:0;">
-                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <div class="device-accordion-item">
+            <button type="button" class="settings-row btn-dev-toggle" data-id="${escapeHtml(d.device_id)}">
+              <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+                ${renderIconBadge(d.platform === 'Android' ? 'smartphone' : 'landmark', d.status === 'Paired' ? '#10b981' : '#64748b', 30)}
+                <div class="settings-row-text" style="min-width:0;">
                   <span class="settings-row-title">${escapeHtml(d.device_name)}</span>
-                  <span class="device-status-pill ${escapeHtml(d.status)}">${escapeHtml(d.status)}</span>
+                  <span class="settings-row-sub">Paired via ${escapeHtml(d.platform)} · ${escapeHtml(d.status)}</span>
                 </div>
-                <span class="settings-row-sub">${escapeHtml(d.platform)} · Last sync: ${d.last_sync_at ? formatDate(d.last_sync_at) : 'Never'}</span>
               </div>
-            </div>
-            <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
-              ${d.status === 'Paired' ? `<button type="button" class="btn btn-primary btn-sm btn-dev-sync" data-id="${escapeHtml(d.device_id)}">Sync</button>` : ''}
-              <button type="button" class="btn btn-secondary btn-sm btn-dev-more" data-id="${escapeHtml(d.device_id)}">⋯</button>
+              <span class="settings-chevron">›</span>
+            </button>
+            <div class="device-actions-drawer" data-drawer="${escapeHtml(d.device_id)}">
+              ${d.status === 'Paired' ? `<button type="button" class="btn btn-primary btn-sm btn-dev-sync" data-id="${escapeHtml(d.device_id)}">Sync Now</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm btn-dev-rename" data-id="${escapeHtml(d.device_id)}" data-name="${escapeHtml(d.device_name)}">Rename</button>
+              ${d.status === 'Paired' ? `<button type="button" class="btn btn-secondary btn-sm btn-dev-pause" data-id="${escapeHtml(d.device_id)}">Pause Sync</button>` : ''}
+              ${d.status === 'Paused' ? `<button type="button" class="btn btn-secondary btn-sm btn-dev-resume" data-id="${escapeHtml(d.device_id)}">Resume Sync</button>` : ''}
+              ${d.status !== 'Revoked' ? `<button type="button" class="btn btn-secondary btn-sm btn-dev-revoke" data-id="${escapeHtml(d.device_id)}" style="color:var(--expense);">Disconnect / Revoke</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm btn-dev-delete" data-id="${escapeHtml(d.device_id)}" style="color:var(--expense);">Remove</button>
             </div>
           </div>
         `).join('');
 
+      devList.querySelectorAll('.btn-dev-toggle').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const drawer = devList.querySelector(`.device-actions-drawer[data-drawer="${CSS.escape(btn.dataset.id)}"]`);
+          if (drawer) drawer.classList.toggle('open');
+        });
+      });
       devList.querySelectorAll('.btn-dev-sync').forEach((b) => b.addEventListener('click', async () => {
         try {
           resetRemoteCircuitBreaker();
@@ -197,41 +207,28 @@ async function loadDevicesAndSyncView() {
           loadDevicesAndSyncView();
         } catch (err) { showToast('!', err.message); }
       }));
-      devList.querySelectorAll('.btn-dev-more').forEach((b) => b.addEventListener('click', () => {
-        const d = devices.find((x) => x.device_id === b.dataset.id);
-        if (!d) return;
-        const opts = [
-          { value: 'rename', label: 'Rename Device' },
-          ...(d.status === 'Paired' ? [{ value: 'pause', label: 'Pause Sync' }] : []),
-          ...(d.status === 'Paused' ? [{ value: 'resume', label: 'Resume Sync' }] : []),
-          ...(d.status !== 'Revoked' ? [{ value: 'revoke', label: 'Disconnect / Revoke' }] : [{ value: 'delete', label: 'Remove Device' }])
-        ];
-        openOptionPicker({
-          title: d.device_name,
-          options: opts,
-          selected: '',
-          onSelect: async (action) => {
-            if (action === 'rename') {
-              state.renameTarget = { kind: 'peer', id: d.device_id };
-              document.getElementById('rename-device-input').value = d.device_name || '';
-              openModal('modal-rename-device');
-            } else if (action === 'pause') {
-              await api.pauseDevice(d.device_id);
-              loadDevicesAndSyncView();
-            } else if (action === 'resume') {
-              await api.resumeDevice(d.device_id);
-              loadDevicesAndSyncView();
-            } else if (action === 'revoke') {
-              await api.revokeDevice(d.device_id);
-              showToast('✓', 'Device disconnected');
-              loadDevicesAndSyncView();
-            } else if (action === 'delete') {
-              await api.deleteDevice(d.device_id);
-              showToast('✓', 'Device removed');
-              loadDevicesAndSyncView();
-            }
-          }
-        });
+      devList.querySelectorAll('.btn-dev-rename').forEach((b) => b.addEventListener('click', () => {
+        state.renameTarget = { kind: 'peer', id: b.dataset.id };
+        document.getElementById('rename-device-input').value = b.dataset.name || '';
+        openModal('modal-rename-device');
+      }));
+      devList.querySelectorAll('.btn-dev-pause').forEach((b) => b.addEventListener('click', async () => {
+        await api.pauseDevice(b.dataset.id);
+        loadDevicesAndSyncView();
+      }));
+      devList.querySelectorAll('.btn-dev-resume').forEach((b) => b.addEventListener('click', async () => {
+        await api.resumeDevice(b.dataset.id);
+        loadDevicesAndSyncView();
+      }));
+      devList.querySelectorAll('.btn-dev-revoke').forEach((b) => b.addEventListener('click', async () => {
+        await api.revokeDevice(b.dataset.id);
+        showToast('✓', 'Device revoked');
+        loadDevicesAndSyncView();
+      }));
+      devList.querySelectorAll('.btn-dev-delete').forEach((b) => b.addEventListener('click', async () => {
+        await api.deleteDevice(b.dataset.id);
+        showToast('✓', 'Device removed');
+        loadDevicesAndSyncView();
       }));
     }
 
@@ -1024,16 +1021,12 @@ async function loadAllData() {
     });
 
     renderAllViews();
-  const splash = document.getElementById('app-launch-splash');
-  if (splash) splash.classList.add('hidden');
   } catch (err) {
     const cached = loadSnapshotCache();
     if (cached) {
       Object.assign(state, cached);
       document.getElementById('total-count').textContent = state.totalTransactions || 0;
       renderAllViews();
-  const splash = document.getElementById('app-launch-splash');
-  if (splash) splash.classList.add('hidden');
     }
     updateSyncBadge();
   }
@@ -1339,8 +1332,6 @@ window.addEventListener('DOMContentLoaded', () => {
           if (curSub) curSub.textContent = CURRENCY_META[state.currency].label;
           closeModal('modal-currency');
           renderAllViews();
-  const splash = document.getElementById('app-launch-splash');
-  if (splash) splash.classList.add('hidden');
           showToast('✓', `Currency set to ${state.currency}`);
         });
       });
@@ -2040,9 +2031,6 @@ window.addEventListener('DOMContentLoaded', () => {
     state.recurring = cachedSnap.recurring || [];
     state.templates = cachedSnap.templates || [];
     renderAllViews();
-    document.getElementById('app-launch-splash')?.classList.add('hidden');
-  } else {
-    setTimeout(() => document.getElementById('app-launch-splash')?.classList.add('hidden'), 450);
   }
 
   syncAndLoad();

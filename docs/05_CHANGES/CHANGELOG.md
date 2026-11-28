@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - Changed default server & discovery/sync port from `3000` to `18473` across `server.js`, pairing/sync services, `localStore.js`, `app.js`, and documentation to avoid conflicts with common dev servers.
+- Redesigned **Paired Devices** in Settings into clean expandable accordion rows showing only device name & pairing platform until tapped to reveal **Sync Now**, **Rename**, **Pause/Resume Sync**, **Disconnect / Revoke**, and **Remove**.
+- Removed the duplicate WebView `#app-launch-splash` and old Capacitor `splash.png` assets so Android cold-start shows a single Money Manager splash icon (`@mipmap/ic_launcher_round`) and opens straight into the app.
 - Redesigned **Paired Devices** & **This Device** in Settings using clean `.settings-list` rows with status pills, `Sync`, and `⋯` Manage sheet (`#modal-option-picker`), and converted **Theme**, **Hide Balances**, and **Startup Screen** into explicit option-picker modals instead of silent toggles.
 - Redesigned **Expense / Income / Transfer** (`#modal-txn`) into a `base.apk`-style compact row-list (`txn-form-list`), moved Quick Log Presets exclusively to **Transactions**, and added a 15-second offline circuit breaker (`resetRemoteCircuitBreaker`) in `api.js` for instant `<5ms` APK responsiveness when offline.
 - Removed `http://localhost:3000` from the `server.js` startup banner so only the LAN network URL (`http://<LAN-IP>:3000`) is displayed.
