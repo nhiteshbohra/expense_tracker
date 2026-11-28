@@ -39,7 +39,7 @@ jobs:
           Copy-Item -Recurse "src", "public", "node_modules" "$stage\app\"
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           & $csc /nologo /out:"$stage\Hermes-Expense-Tracker.exe" scripts\windows\Launcher.cs
-          Compress-Archive -Path "$stage\*" -DestinationPath "Hermes-Expense-Tracker-Windows-x64.zip" -Force
+          python -c "import os, zipfile; z=zipfile.ZipFile('Hermes-Expense-Tracker-Windows-x64.zip','w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f), '$stage').replace(os.sep, '/')) for r,_,fs in os.walk('$stage') for f in fs]; z.close()"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
