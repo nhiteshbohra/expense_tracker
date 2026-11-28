@@ -65,8 +65,26 @@ function createSyncController({ db, sseService }) {
   });
 
   // ── QR-Based One-Time Pairing ─────────────────────────────────────────────
+  const resolveLanIp = () => {
+    const os = require('os');
+    const nets = os.networkInterfaces();
+    const candidates = [];
+    for (const [name, addrs] of Object.entries(nets)) {
+      for (const net of addrs || []) {
+        if (net.family === 'IPv4' && !net.internal) {
+          candidates.push({ name, address: net.address });
+        }
+      }
+    }
+    const preferred = candidates.find((c) => !c.name.startsWith('docker') && !c.address.startsWith('172.17.'));
+    return (preferred || candidates[0] || { address: '127.0.0.1' }).address;
+  };
+
   const createPairing = asyncHandler((req, res) => {
-    const { host, port } = req.body || {};
+    let { host, port } = req.body || {};
+    if (!host || host === 'localhost' || host === '::1') {
+      host = resolveLanIp();
+    }
     const invitation = pairingService.createPairingInvitation(db, { host, port });
     res.status(201).json(invitation);
   });

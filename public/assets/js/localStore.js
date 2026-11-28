@@ -417,8 +417,23 @@ export const localStore = {
     if (!qr_payload || !qr_payload.host || !qr_payload.port) {
       throw new Error('QR payload must include host and port');
     }
+    let targetHost = qr_payload.host;
+    let targetPort = qr_payload.port;
+    if (targetHost === 'localhost' || targetHost === '127.0.0.1') {
+      const savedUrl = localStorage.getItem('mm_server_url');
+      if (savedUrl) {
+        try {
+          const u = new URL(savedUrl);
+          targetHost = u.hostname;
+          targetPort = u.port || targetPort;
+        } catch {}
+      }
+      if (targetHost === 'localhost' || targetHost === '127.0.0.1') {
+        throw new Error('QR has localhost — regenerate QR on Laptop or save PC Wi-Fi URL first.');
+      }
+    }
     const self = localStore.getCurrentDevice();
-    const baseUrl = `http://${qr_payload.host}:${qr_payload.port}`;
+    const baseUrl = `http://${targetHost}:${targetPort}`;
     const res = await fetch(`${baseUrl}/api/pairing/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -439,15 +454,15 @@ export const localStore = {
 
     localStorage.setItem('mm_server_url', baseUrl);
     const db = load();
-    const peerId = qr_payload.device_id || `peer-${qr_payload.host}`;
+    const peerId = qr_payload.device_id || `peer-${targetHost}`;
     const existing = (db.devices || []).find((d) => d.device_id === peerId);
     const peer = {
       device_id: peerId,
-      device_name: qr_payload.device_name || `PC (${qr_payload.host})`,
+      device_name: qr_payload.device_name || `PC (${targetHost})`,
       platform: qr_payload.platform || 'Windows',
       fingerprint: qr_payload.fingerprint || 'LAN',
-      host: qr_payload.host,
-      port: qr_payload.port,
+      host: targetHost,
+      port: targetPort,
       status: 'Paired',
       last_sync_at: null
     };
