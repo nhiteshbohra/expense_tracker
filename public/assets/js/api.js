@@ -51,16 +51,23 @@ export function loadSnapshotCache() {
 
 async function rawFetch(url, options = {}) {
   const base = url.startsWith('/') ? getApiBase() : '';
-  const res = await fetch(`${base}${url}`, options);
-  const contentType = res.headers.get('content-type') || '';
-  const data = contentType.includes('application/json') ? await res.json() : await res.text();
-  if (!res.ok) {
-    const msg = data && data.error ? data.error : `Request failed (${res.status})`;
-    const err = new Error(msg);
-    err.status = res.status;
-    throw err;
+  const timeoutMs = options.timeoutMs || (isCapacitorStandalone() && base ? 2000 : 8000);
+  const ctrl = !options.signal && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(`${base}${url}`, ctrl ? { ...options, signal: ctrl.signal } : options);
+    const contentType = res.headers.get('content-type') || '';
+    const data = contentType.includes('application/json') ? await res.json() : await res.text();
+    if (!res.ok) {
+      const msg = data && data.error ? data.error : `Request failed (${res.status})`;
+      const err = new Error(msg);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return data;
 }
 
 /**

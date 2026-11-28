@@ -21,3 +21,4 @@ Chronological ledger of tasks, agent sessions, and major structural changes.
 | 2026-11-28 | Antigravity | Added Android 12+ SplashScreen icon/theme, in-app launch splash animation, sheetSlideUp modal transitions, and base.apk-aligned accent/expense color tokens | `android/.../styles.xml`, `public/index.html`, `public/assets/css/styles.css`, `public/assets/js/app.js`, `docs/**` | COMPLETED |
 | 2026-11-28 | Antigravity | Removed localhost URL from server startup banner in favor of LAN network URL only | `server.js`, `docs/**` | COMPLETED |
 | 2026-11-28 | Antigravity | Changed default HTTP/discovery/sync port from `3000` to uncommon port `18473` | `server.js`, `src/**`, `public/**`, `docs/**` | COMPLETED |
+| 2026-11-28 | Antigravity | Optimized cold-start load speed (`2000ms` `rawFetch` timeout, instant snapshot boot + splash dismiss, `defer` vendor scripts) | `public/index.html`, `public/assets/js/api.js`, `public/assets/js/app.js`, `docs/**` | COMPLETED |

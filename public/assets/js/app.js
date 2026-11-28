@@ -1966,6 +1966,23 @@ window.addEventListener('DOMContentLoaded', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 
+  const cachedSnap = loadSnapshotCache();
+  if (cachedSnap) {
+    state.summary = cachedSnap.summary || null;
+    state.transactions = cachedSnap.transactions || [];
+    state.wallets = cachedSnap.wallets || [];
+    state.categories = cachedSnap.categories || [];
+    state.budgets = cachedSnap.budgets || [];
+    state.goals = cachedSnap.goals || [];
+    state.debts = cachedSnap.debts || [];
+    state.recurring = cachedSnap.recurring || [];
+    state.templates = cachedSnap.templates || [];
+    renderAllViews();
+    document.getElementById('app-launch-splash')?.classList.add('hidden');
+  } else {
+    setTimeout(() => document.getElementById('app-launch-splash')?.classList.add('hidden'), 450);
+  }
+
   syncAndLoad();
   connectSSE();
 });
