@@ -1108,12 +1108,96 @@ window.addEventListener('DOMContentLoaded', () => {
     closeModal('modal-pairing');
   });
 
+  let qrStream = null;
+  let qrRafId = null;
+
+  function stopQrScanner() {
+    if (qrRafId) { cancelAnimationFrame(qrRafId); qrRafId = null; }
+    if (qrStream) {
+      qrStream.getTracks().forEach((t) => t.stop());
+      qrStream = null;
+    }
+    const video = document.getElementById('qr-scanner-video');
+    if (video) video.srcObject = null;
+    const box = document.getElementById('qr-scanner-box');
+    const startBtn = document.getElementById('btn-start-qr-scan');
+    const stopBtn = document.getElementById('btn-stop-qr-scan');
+    if (box) box.style.display = 'none';
+    if (startBtn) startBtn.style.display = 'inline-flex';
+    if (stopBtn) stopBtn.style.display = 'none';
+  }
+
+  async function startQrScanner() {
+    const box = document.getElementById('qr-scanner-box');
+    const video = document.getElementById('qr-scanner-video');
+    const statusEl = document.getElementById('qr-scan-status');
+    const startBtn = document.getElementById('btn-start-qr-scan');
+    const stopBtn = document.getElementById('btn-stop-qr-scan');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast('!', 'Camera unavailable on this browser — paste QR JSON below.');
+      return;
+    }
+    try {
+      stopQrScanner();
+      qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      video.srcObject = qrStream;
+      await video.play();
+      if (box) box.style.display = 'block';
+      if (startBtn) startBtn.style.display = 'none';
+      if (stopBtn) stopBtn.style.display = 'inline-flex';
+      if (statusEl) statusEl.textContent = 'Point camera at Laptop QR code...';
+
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const detector = ('BarcodeDetector' in window) ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
+
+      const scanFrame = async () => {
+        if (!qrStream) return;
+        if (video.readyState >= 2 && video.videoWidth > 0) {
+          try {
+            let decoded = null;
+            if (detector) {
+              const codes = await detector.detect(video);
+              if (codes && codes.length > 0) decoded = codes[0].rawValue;
+            }
+            if (!decoded && typeof window.jsQR === 'function') {
+              canvas.width = video.videoWidth;
+              canvas.height = video.videoHeight;
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const res = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+              if (res && res.data) decoded = res.data;
+            }
+            if (decoded) {
+              document.getElementById('join-qr-input').value = decoded;
+              stopQrScanner();
+              showToast('✓', 'QR code scanned!');
+              document.getElementById('btn-confirm-join-qr').click();
+              return;
+            }
+          } catch {}
+        }
+        qrRafId = requestAnimationFrame(scanFrame);
+      };
+      qrRafId = requestAnimationFrame(scanFrame);
+    } catch (err) {
+      stopQrScanner();
+      showToast('!', `Camera error: ${err.message || 'Permission denied'}`);
+    }
+  }
+
+  document.getElementById('btn-start-qr-scan')?.addEventListener('click', startQrScanner);
+  document.getElementById('btn-stop-qr-scan')?.addEventListener('click', stopQrScanner);
+  document.querySelector('[data-close="modal-join-pairing"]')?.addEventListener('click', stopQrScanner);
+
   document.getElementById('btn-join-qr').addEventListener('click', () => {
     document.getElementById('join-qr-input').value = '';
     openModal('modal-join-pairing');
+    startQrScanner();
   });
   document.getElementById('btn-confirm-join-qr').addEventListener('click', async () => {
     try {
+      stopQrScanner();
       const qr = JSON.parse(document.getElementById('join-qr-input').value.trim());
       await api.joinRemotePairing(qr, window.location.hostname, Number(window.location.port) || 3000);
       showToast('✓', 'Joined pairing session! Approve on host device to finish.');
