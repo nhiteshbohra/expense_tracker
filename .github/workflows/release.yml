@@ -1,0 +1,123 @@
+name: Release Build (Windows, Linux, Android)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+      - name: Package Windows x64 + Launcher .exe
+        shell: powershell
+        run: |
+          $nodeVer = (node -v)
+          $nodeZip = "node-$nodeVer-win-x64.zip"
+          Invoke-WebRequest -Uri "https://nodejs.org/dist/$nodeVer/$nodeZip" -OutFile $nodeZip
+          Expand-Archive -Path $nodeZip -DestinationPath "node_tmp" -Force
+          $stage = "Hermes-Expense-Tracker-Windows-x64"
+          New-Item -ItemType Directory -Force -Path "$stage\app", "$stage\runtime" | Out-Null
+          Copy-Item "node_tmp\node-$nodeVer-win-x64\node.exe" "$stage\runtime\node.exe"
+          Copy-Item "server.js", "package.json" "$stage\app\"
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "node_modules\@capacitor*"
+          Copy-Item -Recurse "src", "public", "node_modules" "$stage\app\"
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /out:"$stage\Hermes-Expense-Tracker.exe" scripts\windows\Launcher.cs
+          Compress-Archive -Path "$stage\*" -DestinationPath "Hermes-Expense-Tracker-Windows-x64.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: Hermes-Expense-Tracker-Windows-x64.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+      - name: Package Linux x64 setup
+        run: |
+          NODE_VER="$(node -v)"
+          NODE_TAR="node-${NODE_VER}-linux-x64.tar.xz"
+          curl -fsSLO "https://nodejs.org/dist/${NODE_VER}/${NODE_TAR}"
+          mkdir -p node_tmp
+          tar -xJf "$NODE_TAR" -C node_tmp
+          STAGE="Hermes-Expense-Tracker-Linux-x64"
+          mkdir -p "$STAGE/app" "$STAGE/runtime/bin"
+          cp "node_tmp/node-${NODE_VER}-linux-x64/bin/node" "$STAGE/runtime/bin/node"
+          cp server.js package.json "$STAGE/app/"
+          rm -rf node_modules/@capacitor*
+          cp -r src public node_modules "$STAGE/app/"
+          cp scripts/linux/install.sh "$STAGE/install.sh"
+          chmod +x "$STAGE/install.sh"
+          tar -czf Hermes-Expense-Tracker-Linux-x64.tar.gz "$STAGE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: Hermes-Expense-Tracker-Linux-x64.tar.gz
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install dependencies and build APK
+        run: |
+          npm ci
+          npm run build:apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: Hermes-Expense-Tracker.apk
+
+  publish-release:
+    needs: [build-windows, build-linux, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          gh release create "$TAG" \
+            dist/windows-release/Hermes-Expense-Tracker-Windows-x64.zip \
+            dist/linux-release/Hermes-Expense-Tracker-Linux-x64.tar.gz \
+            dist/android-release/Hermes-Expense-Tracker.apk \
+            --title "Hermes Expense Tracker $TAG" \
+            --notes "Cross-platform release for Windows (.exe), Linux (setup), Android (.apk), and Source Code." \
+            --latest || gh release upload "$TAG" \
+            dist/windows-release/Hermes-Expense-Tracker-Windows-x64.zip \
+            dist/linux-release/Hermes-Expense-Tracker-Linux-x64.tar.gz \
+            dist/android-release/Hermes-Expense-Tracker.apk --clobber
