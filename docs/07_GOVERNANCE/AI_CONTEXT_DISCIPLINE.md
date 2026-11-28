@@ -1,4 +1,4 @@
-# AI Coding Context Discipline — hermes-expense-tracker
+# AI Coding Context Discipline — rupeetrack
 
 Keep sessions grounded in verified repository state instead of assumptions.
 

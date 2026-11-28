@@ -1,7 +1,7 @@
-# Project Brief: Hermes Expense Tracker
+# Project Brief: RupeeTrack
 
 ## 1. Executive Summary
-- **Project Name:** Hermes Expense Tracker (`hermes-expense-tracker`)
+- **Project Name:** RupeeTrack (`rupeetrack`)
 - **Status:** Active
 - **Created Date:** 2026-11-28
 - **Primary Objective:** A zero-cost, offline-first personal finance & expense tracker with bidirectional LAN/QR multi-device sync across Desktop (Windows/Linux) and Mobile (Android APK & PWA).
@@ -30,7 +30,7 @@ Users need a fast, privacy-preserving expense tracker inspired by Money Manager 
   - Paid cloud hosting, Cloudflare Workers/R2/D1 integrations, or third-party SaaS auth/telemetry.
 
 ## 5. Technology Stack Summary
-- **Frontend / Client:** Vanilla HTML5/CSS3/ES Modules PWA, Capacitor 8 (`@capacitor/android`) for Android APK (`Hermes-Expense-Tracker.apk`), `localStore.js` offline store.
+- **Frontend / Client:** Vanilla HTML5/CSS3/ES Modules PWA, Capacitor 8 (`@capacitor/android`) for Android APK (`RupeeTrack.apk`), `localStore.js` offline store.
 - **Backend / API:** Node.js, Express 4 (`src/app.js`, `server.js`), Server-Sent Events (SSE), UDP LAN discovery.
 - **Database / Storage:** SQLite (`node:sqlite` with WAL mode) on server; `localStorage` in standalone APK mode.
 - **Infrastructure / Cloud:** None (100% local/LAN, zero cloud dependencies).

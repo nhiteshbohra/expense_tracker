@@ -1,4 +1,4 @@
-# Money Manager — Hermes Expense Tracker
+# RupeeTrack
 
 A fast, offline-first, cross-platform personal finance & expense tracker for **Windows**, **Linux**, and **Android** with zero-cost peer-to-peer Wi-Fi/USB sync.
 
@@ -35,21 +35,21 @@ A fast, offline-first, cross-platform personal finance & expense tracker for **W
 Grab the latest installers and binaries from the [**GitHub Releases**](https://github.com/nhiteshbohra/expense-tracker/releases) page:
 
 ### 1. Windows (`.exe`)
-1. Download `Hermes-Expense-Tracker-Windows-x64.zip` from Releases and extract it.
-2. Double-click **`Hermes-Expense-Tracker.exe`** — it starts the local server on port `18473` (no Node.js installation required) and opens the Web UI in your browser.
+1. Download `RupeeTrack-Windows-x64.zip` from Releases and extract it.
+2. Double-click **`RupeeTrack.exe`** — it starts the local server on port `18473` (no Node.js installation required) and opens the Web UI in your browser.
 
 ### 2. Linux Setup
-1. Download `Hermes-Expense-Tracker-Linux-x64.tar.gz` from Releases.
+1. Download `RupeeTrack-Linux-x64.tar.gz` from Releases.
 2. Extract and run the installer:
    ```bash
-   tar -xzf Hermes-Expense-Tracker-Linux-x64.tar.gz
-   cd Hermes-Expense-Tracker-Linux-x64
+   tar -xzf RupeeTrack-Linux-x64.tar.gz
+   cd RupeeTrack-Linux-x64
    ./install.sh
    ```
-3. Launch **`hermes-expense-tracker`** from your terminal or application menu.
+3. Launch **`rupeetrack`** from your terminal or application menu.
 
 ### 3. Android (`.apk`)
-1. Download **`Hermes-Expense-Tracker.apk`** from Releases onto your Android phone and install it (or install via USB: `adb install -r Hermes-Expense-Tracker.apk`).
+1. Download **`RupeeTrack.apk`** from Releases onto your Android phone and install it (or install via USB: `adb install -r RupeeTrack.apk`).
 2. Works standalone offline, and pairs with your PC over Wi-Fi or USB.
 
 ### 4. Run From Source

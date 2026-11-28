@@ -1,4 +1,4 @@
-# Universal Code Audit & Cleanup Checklist — hermes-expense-tracker
+# Universal Code Audit & Cleanup Checklist — rupeetrack
 
 Follow this phased discipline whenever auditing or cleaning up the codebase:
 

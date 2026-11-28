@@ -1,4 +1,4 @@
-# Git Hygiene, Attribution & Pre-Push Safety — hermes-expense-tracker
+# Git Hygiene, Attribution & Pre-Push Safety — rupeetrack
 
 ## 1. Commit & Attribution Rules
 - **Zero AI Co-Author Trailers**: Never add `Co-Authored-By: Claude ...`, `Co-Authored-By: Anthropic ...`, or AI email trailers to commit messages.

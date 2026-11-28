@@ -1,5 +1,5 @@
 {
-  "name": "hermes-expense-tracker",
+  "name": "rupeetrack",
   "version": "1.0.0",
   "description": "Cross-platform Money Manager Expense Tracker with modular Express/SQLite backend and PWA frontend",
   "main": "server.js",

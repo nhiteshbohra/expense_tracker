@@ -31,19 +31,19 @@ jobs:
           $nodeZip = "node-$nodeVer-win-x64.zip"
           Invoke-WebRequest -Uri "https://nodejs.org/dist/$nodeVer/$nodeZip" -OutFile $nodeZip
           Expand-Archive -Path $nodeZip -DestinationPath "node_tmp" -Force
-          $stage = "Hermes-Expense-Tracker-Windows-x64"
+          $stage = "RupeeTrack-Windows-x64"
           New-Item -ItemType Directory -Force -Path "$stage\app", "$stage\runtime" | Out-Null
           Copy-Item "node_tmp\node-$nodeVer-win-x64\node.exe" "$stage\runtime\node.exe"
           Copy-Item "server.js", "package.json" "$stage\app\"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "node_modules\@capacitor*"
           Copy-Item -Recurse "src", "public", "node_modules" "$stage\app\"
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /out:"$stage\Hermes-Expense-Tracker.exe" scripts\windows\Launcher.cs
-          python -c "import os, zipfile; z=zipfile.ZipFile('Hermes-Expense-Tracker-Windows-x64.zip','w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f), '$stage').replace(os.sep, '/')) for r,_,fs in os.walk('$stage') for f in fs]; z.close()"
+          & $csc /nologo /out:"$stage\RupeeTrack.exe" scripts\windows\Launcher.cs
+          python -c "import os, zipfile; z=zipfile.ZipFile('RupeeTrack-Windows-x64.zip','w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f), '$stage').replace(os.sep, '/')) for r,_,fs in os.walk('$stage') for f in fs]; z.close()"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
-          path: Hermes-Expense-Tracker-Windows-x64.zip
+          path: RupeeTrack-Windows-x64.zip
 
   build-linux:
     runs-on: ubuntu-latest
@@ -61,7 +61,7 @@ jobs:
           curl -fsSLO "https://nodejs.org/dist/${NODE_VER}/${NODE_TAR}"
           mkdir -p node_tmp
           tar -xJf "$NODE_TAR" -C node_tmp
-          STAGE="Hermes-Expense-Tracker-Linux-x64"
+          STAGE="RupeeTrack-Linux-x64"
           mkdir -p "$STAGE/app" "$STAGE/runtime/bin"
           cp "node_tmp/node-${NODE_VER}-linux-x64/bin/node" "$STAGE/runtime/bin/node"
           cp server.js package.json "$STAGE/app/"
@@ -69,11 +69,11 @@ jobs:
           cp -r src public node_modules "$STAGE/app/"
           cp scripts/linux/install.sh "$STAGE/install.sh"
           chmod +x "$STAGE/install.sh"
-          tar -czf Hermes-Expense-Tracker-Linux-x64.tar.gz "$STAGE"
+          tar -czf RupeeTrack-Linux-x64.tar.gz "$STAGE"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-release
-          path: Hermes-Expense-Tracker-Linux-x64.tar.gz
+          path: RupeeTrack-Linux-x64.tar.gz
 
   build-android:
     runs-on: ubuntu-latest
@@ -93,7 +93,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: android-release
-          path: Hermes-Expense-Tracker.apk
+          path: RupeeTrack.apk
 
   publish-release:
     needs: [build-windows, build-linux, build-android]
@@ -112,12 +112,12 @@ jobs:
             TAG="${{ github.event.inputs.tag }}"
           fi
           gh release create "$TAG" \
-            dist/windows-release/Hermes-Expense-Tracker-Windows-x64.zip \
-            dist/linux-release/Hermes-Expense-Tracker-Linux-x64.tar.gz \
-            dist/android-release/Hermes-Expense-Tracker.apk \
-            --title "Hermes Expense Tracker $TAG" \
+            dist/windows-release/RupeeTrack-Windows-x64.zip \
+            dist/linux-release/RupeeTrack-Linux-x64.tar.gz \
+            dist/android-release/RupeeTrack.apk \
+            --title "RupeeTrack $TAG" \
             --notes "Cross-platform release for Windows (.exe), Linux (setup), Android (.apk), and Source Code." \
             --latest || gh release upload "$TAG" \
-            dist/windows-release/Hermes-Expense-Tracker-Windows-x64.zip \
-            dist/linux-release/Hermes-Expense-Tracker-Linux-x64.tar.gz \
-            dist/android-release/Hermes-Expense-Tracker.apk --clobber
+            dist/windows-release/RupeeTrack-Windows-x64.zip \
+            dist/linux-release/RupeeTrack-Linux-x64.tar.gz \
+            dist/android-release/RupeeTrack.apk --clobber
