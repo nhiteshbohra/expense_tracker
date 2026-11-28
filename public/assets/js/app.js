@@ -1027,15 +1027,11 @@ function connectSSE() {
 }
 
 function initTheme() {
-  const saved = localStorage.getItem('mm_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const saved = localStorage.getItem('mm_theme') || localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.documentElement.setAttribute('data-theme', saved);
 
   document.getElementById('btn-theme-toggle').addEventListener('click', () => {
-    const cur = document.documentElement.getAttribute('data-theme');
-    const next = cur === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('mm_theme', next);
-    if (state.currentView === 'dashboard') renderCharts();
+    document.getElementById('btn-settings-theme')?.click();
   });
 }
 
@@ -1179,7 +1175,7 @@ window.addEventListener('DOMContentLoaded', () => {
       ],
       onSelect: (val) => {
         document.documentElement.setAttribute('data-theme', val);
-        localStorage.setItem('theme', val);
+        localStorage.setItem('mm_theme', val);
         updateSettingsLabels();
         renderCharts();
       }

@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **base.apk UI & Feature Parity Suite (Items A–G):** Category & Wallet icon gallery (`ICON_GALLERY`), Transaction Entry extras (Wallet Picker sheet, Transfer Fee, Notes, Receipt Photo attachment, Recurring toggle), Transaction Details sheet (`#modal-txn-detail` with Edit/Duplicate/Delete), Wallet Detail + Adjust Balance (`POST /api/wallets/:id/adjust`) + Archive/Restore Wallet, Daily Budget allowance + drill-down, Ongoing/Reached Goal tabs, All/Borrowed/Lent Debt tabs, Weekly Statistics breakdown tab, Passcode PIN lock, and Multi-Currency formatting.
 
 ### Changed
+- Unified Desktop Web UI topbar Theme button (`#btn-theme-toggle`) to open the same Theme option picker (`#btn-settings-theme`) and persist `mm_theme` consistently across Web UI and Android APK.
 - Removed all remaining success/status confirmation toast pop-ups (`Synced (0 pulled, 0 pushed)`, pairing, backup, CSV import, rename, revoke, offline queue) across both Web UI and Android app; only error/validation alerts remain.
 - Placed `SYNC & DEVICES` (`This Device` and `Paired Devices`) at the top of `Settings & Sync` (`#view-devices`) so paired devices are immediately visible without scrolling in the Web UI, and bumped `sw.js` cache to `mm-cache-v4`.
 - Removed the `Photo` file-upload row (`#txn-receipt-input`) from the transaction entry modal (`#modal-txn`).

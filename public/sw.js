@@ -1,5 +1,5 @@
 // Money Manager Service Worker
-const CACHE_NAME = 'mm-cache-v5';
+const CACHE_NAME = 'mm-cache-v6';
 const ASSETS = [
   '/',
   '/index.html',
