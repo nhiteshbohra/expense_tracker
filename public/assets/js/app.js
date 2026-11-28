@@ -890,7 +890,11 @@ window.addEventListener('DOMContentLoaded', () => {
     if (btn.dataset.view) btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
   document.getElementById('btn-view-all-txns').addEventListener('click', () => switchView('transactions'));
-  document.getElementById('btn-sync-pill').addEventListener('click', () => syncAndLoad());
+  document.getElementById('btn-sync-pill').addEventListener('click', () => {
+    if (state.currentView !== 'devices') switchView('devices');
+    else syncAndLoad();
+  });
+  document.getElementById('btn-mobile-devices')?.addEventListener('click', () => switchView('devices'));
 
   const mobileSearchBtn = document.getElementById('btn-mobile-search');
   if (mobileSearchBtn) {

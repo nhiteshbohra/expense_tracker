@@ -262,62 +262,76 @@ export const api = {
     }),
 
   // Devices, Pairing, Sync, Conflicts & Backups
-  getCurrentDevice: () => rawFetch('/api/devices/self'),
+  getCurrentDevice: () => withNativeFallback('getCurrentDevice', () => rawFetch('/api/devices/self')),
   renameCurrentDevice: (device_name) =>
-    rawFetch('/api/devices/self', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_name })
-    }),
-  listDevices: () => rawFetch('/api/devices'),
+    withNativeFallback('renameCurrentDevice', (n) =>
+      rawFetch('/api/devices/self', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_name: n })
+      }), device_name),
+  listDevices: () => withNativeFallback('listDevices', () => rawFetch('/api/devices')),
   renameDevice: (id, device_name) =>
-    rawFetch(`/api/devices/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_name })
-    }),
-  deleteDevice: (id) => rawFetch(`/api/devices/${id}`, { method: 'DELETE' }),
+    withNativeFallback('renameDevice', (i, n) =>
+      rawFetch(`/api/devices/${i}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_name: n })
+      }), id, device_name),
+  deleteDevice: (id) => withNativeFallback('deleteDevice', (i) => rawFetch(`/api/devices/${i}`, { method: 'DELETE' }), id),
   createPairing: (payload = {}) =>
-    rawFetch('/api/pairing/create', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
+    withNativeFallback('createPairing', (p) =>
+      rawFetch('/api/pairing/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), payload),
   approvePairing: (sessionId) =>
-    rawFetch(`/api/pairing/${sessionId}/approve`, { method: 'POST' }),
+    withNativeFallback('approvePairing', (s) => rawFetch(`/api/pairing/${s}/approve`, { method: 'POST' }), sessionId),
   rejectPairing: (sessionId) =>
-    rawFetch(`/api/pairing/${sessionId}/reject`, { method: 'POST' }),
-  revokeDevice: (id) => rawFetch(`/api/devices/${id}/revoke`, { method: 'POST' }),
-  pauseDevice: (id) => rawFetch(`/api/devices/${id}/pause`, { method: 'POST' }),
-  resumeDevice: (id) => rawFetch(`/api/devices/${id}/resume`, { method: 'POST' }),
-  syncPeer: (id) => rawFetch(`/api/sync/peer/${id}`, { method: 'POST' }),
-  listConflicts: () => rawFetch('/api/conflicts?status=Open'),
+    withNativeFallback('rejectPairing', (s) => rawFetch(`/api/pairing/${s}/reject`, { method: 'POST' }), sessionId),
+  revokeDevice: (id) => withNativeFallback('revokeDevice', (i) => rawFetch(`/api/devices/${i}/revoke`, { method: 'POST' }), id),
+  pauseDevice: (id) => withNativeFallback('pauseDevice', (i) => rawFetch(`/api/devices/${i}/pause`, { method: 'POST' }), id),
+  resumeDevice: (id) => withNativeFallback('resumeDevice', (i) => rawFetch(`/api/devices/${i}/resume`, { method: 'POST' }), id),
+  syncPeer: (id) => withNativeFallback('syncPeer', (i) => rawFetch(`/api/sync/peer/${i}`, { method: 'POST' }), id),
+  listConflicts: () => withNativeFallback('listConflicts', () => rawFetch('/api/conflicts?status=Open')),
   resolveConflict: (id, payload) =>
-    rawFetch(`/api/conflicts/${id}/resolve`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
-  listBackups: () => rawFetch('/api/backups'),
+    withNativeFallback('resolveConflict', (i, p) =>
+      rawFetch(`/api/conflicts/${i}/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), id, payload),
+  listBackups: () => withNativeFallback('listBackups', () => rawFetch('/api/backups')),
   createBackup: (passphrase) =>
-    rawFetch('/api/backups', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ passphrase })
-    }),
+    withNativeFallback('createBackup', (p) =>
+      rawFetch('/api/backups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passphrase: p })
+      }), passphrase),
   previewBackup: (encrypted_data, passphrase) =>
-    rawFetch('/api/backups/preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ encrypted_data, passphrase })
-    }),
-  getDiagnostics: () => rawFetch('/api/devices/diagnostics'),
+    withNativeFallback('previewBackup', (e, p) =>
+      rawFetch('/api/backups/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ encrypted_data: e, passphrase: p })
+      }), encrypted_data, passphrase),
+  restoreBackup: (encrypted_data, passphrase) =>
+    withNativeFallback('restoreBackup', (e, p) =>
+      rawFetch('/api/backups/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ encrypted_data: e, passphrase: p })
+      }), encrypted_data, passphrase),
+  getDiagnostics: () => withNativeFallback('getDiagnostics', () => rawFetch('/api/devices/diagnostics')),
   joinRemotePairing: (qr_payload, my_host, my_port) =>
-    rawFetch('/api/pairing/join-remote', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ qr_payload, my_host, my_port })
-    }),
+    withNativeFallback('joinRemotePairing', (q, h, p) =>
+      rawFetch('/api/pairing/join-remote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ qr_payload: q, my_host: h, my_port: p })
+      }), qr_payload, my_host, my_port),
   listSyncSessions: () => withNativeFallback('listSyncSessions', () => rawFetch('/api/sync/sessions')),
   listTags: () => withNativeFallback('listTags', () => rawFetch('/api/tags')),
   createTag: (name, color) =>

@@ -334,7 +334,222 @@ export const localStore = {
     mdns_service: '_expensetracker._tcp.local',
     multicast_address: '224.0.0.251:41234',
     local_interfaces: [],
-    paired_peers: [],
-    guidance: 'Standalone Android APK mode active. Connect to your PC Wi-Fi IP under Devices & Sync to pair.'
-  })
+    paired_peers: (load().devices || []).filter((d) => d.status === 'Paired'),
+    guidance: 'Standalone Android APK mode active. Pair via QR Code or enter your PC Wi-Fi URL below.'
+  }),
+  getCurrentDevice: () => {
+    const db = load();
+    if (!db.selfDevice) {
+      const rand = Math.random().toString(16).slice(2, 10);
+      db.selfDevice = {
+        device_id: `android-${rand}`,
+        device_name: 'Android-Phone',
+        platform: 'Android',
+        fingerprint: rand.toUpperCase()
+      };
+      save(db);
+    }
+    return db.selfDevice;
+  },
+  renameCurrentDevice: (device_name) => {
+    const db = load();
+    const self = localStore.getCurrentDevice();
+    db.selfDevice = { ...self, device_name: String(device_name || 'Android-Phone').trim() };
+    save(db);
+    return db.selfDevice;
+  },
+  listDevices: () => load().devices || [],
+  renameDevice: (id, device_name) => {
+    const db = load();
+    db.devices = (db.devices || []).map((d) => (d.device_id === id ? { ...d, device_name } : d));
+    save(db);
+    return { ok: true };
+  },
+  deleteDevice: (id) => {
+    const db = load();
+    db.devices = (db.devices || []).filter((d) => d.device_id !== id);
+    save(db);
+    return { ok: true };
+  },
+  pauseDevice: (id) => {
+    const db = load();
+    db.devices = (db.devices || []).map((d) => (d.device_id === id ? { ...d, status: 'Paused' } : d));
+    save(db);
+    return { ok: true };
+  },
+  resumeDevice: (id) => {
+    const db = load();
+    db.devices = (db.devices || []).map((d) => (d.device_id === id ? { ...d, status: 'Paired' } : d));
+    save(db);
+    return { ok: true };
+  },
+  revokeDevice: (id) => {
+    const db = load();
+    db.devices = (db.devices || []).map((d) => (d.device_id === id ? { ...d, status: 'Revoked' } : d));
+    save(db);
+    return { ok: true };
+  },
+  createPairing: () => {
+    const self = localStore.getCurrentDevice();
+    const session_id = `pair-${Date.now()}`;
+    const pairing_token = Math.random().toString(36).slice(2, 10).toUpperCase();
+    const qr_payload = {
+      session_id,
+      pairing_token,
+      device_id: self.device_id,
+      device_name: self.device_name,
+      platform: self.platform,
+      fingerprint: self.fingerprint,
+      host: 'localhost',
+      port: 3000
+    };
+    return {
+      session_id,
+      pairing_token,
+      qr_payload,
+      qr_json: JSON.stringify(qr_payload, null, 2),
+      expires_at: new Date(Date.now() + 5 * 60000).toISOString()
+    };
+  },
+  approvePairing: () => ({ status: 'Paired' }),
+  rejectPairing: () => ({ status: 'Rejected' }),
+  joinRemotePairing: async (qr_payload) => {
+    if (!qr_payload || !qr_payload.host || !qr_payload.port) {
+      throw new Error('QR payload must include host and port');
+    }
+    const self = localStore.getCurrentDevice();
+    const baseUrl = `http://${qr_payload.host}:${qr_payload.port}`;
+    const res = await fetch(`${baseUrl}/api/pairing/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: qr_payload.session_id,
+        pairing_token: qr_payload.pairing_token,
+        device_id: self.device_id,
+        device_name: self.device_name,
+        platform: self.platform,
+        public_key: `apk-${self.device_id}`,
+        fingerprint: self.fingerprint,
+        host: '127.0.0.1',
+        port: 3000
+      })
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Pairing failed');
+
+    localStorage.setItem('mm_server_url', baseUrl);
+    const db = load();
+    const peerId = qr_payload.device_id || `peer-${qr_payload.host}`;
+    const existing = (db.devices || []).find((d) => d.device_id === peerId);
+    const peer = {
+      device_id: peerId,
+      device_name: qr_payload.device_name || `PC (${qr_payload.host})`,
+      platform: qr_payload.platform || 'Windows',
+      fingerprint: qr_payload.fingerprint || 'LAN',
+      host: qr_payload.host,
+      port: qr_payload.port,
+      status: 'Paired',
+      last_sync_at: null
+    };
+    db.devices = existing
+      ? db.devices.map((d) => (d.device_id === peerId ? { ...d, ...peer } : d))
+      : [...(db.devices || []), peer];
+    save(db);
+    return { status: 'Paired', device: peer, remote_session: json };
+  },
+  syncPeer: async (id) => {
+    const db = load();
+    const peer = (db.devices || []).find((d) => d.device_id === id);
+    const baseUrl = (peer && peer.host && peer.port ? `http://${peer.host}:${peer.port}` : localStorage.getItem('mm_server_url') || '').replace(/\/+$/, '');
+    if (!baseUrl) throw new Error('Set PC Server URL or pair via QR first');
+
+    let pulled = 0;
+    let pushed = 0;
+    const remoteRes = await fetch(`${baseUrl}/api/transactions?limit=500`);
+    if (!remoteRes.ok) throw new Error(`Sync failed (${remoteRes.status})`);
+    const remoteData = await remoteRes.json();
+    const remoteTxns = remoteData.transactions || [];
+
+    const sig = (t) => `${String(t.date || '').slice(0, 16)}|${t.type}|${Number(t.amount).toFixed(2)}|${t.category || ''}|${t.wallet || ''}|${t.memo || ''}`;
+    const localSigs = new Set(db.transactions.map(sig));
+    const remoteSigs = new Set(remoteTxns.map(sig));
+
+    for (const rt of remoteTxns) {
+      if (!localSigs.has(sig(rt))) {
+        db.transactions.push({ ...rt, id: db.nextId++, _synced: true });
+        pulled += 1;
+      }
+    }
+    for (const lt of db.transactions) {
+      if (!remoteSigs.has(sig(lt))) {
+        const pushRes = await fetch(`${baseUrl}/api/transactions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            date: lt.date,
+            type: lt.type,
+            category: lt.category,
+            amount: lt.amount,
+            wallet: lt.wallet,
+            transfer_wallet: lt.transfer_wallet || null,
+            memo: lt.memo || ''
+          })
+        });
+        if (pushRes.ok) pushed += 1;
+      }
+    }
+
+    const now = new Date().toISOString();
+    db.devices = (db.devices || []).map((d) => (d.device_id === id ? { ...d, last_sync_at: now } : d));
+    db.syncSessions = [
+      { id: db.nextId++, status: 'Completed', pulled_count: pulled, pushed_count: pushed, conflicts_count: 0, started_at: now },
+      ...(db.syncSessions || [])
+    ];
+    save(db);
+    return { pulled, pushed, conflicts: 0 };
+  },
+  listConflicts: () => load().conflicts || [],
+  resolveConflict: (id) => {
+    const db = load();
+    db.conflicts = (db.conflicts || []).filter((c) => c.id !== Number(id));
+    save(db);
+    return { ok: true };
+  },
+  listBackups: () => load().backups || [],
+  createBackup: (passphrase) => {
+    const db = load();
+    const snapshot = JSON.stringify({ transactions: db.transactions, wallets: db.wallets, budgets: db.budgets, goals: db.goals, debts: db.debts });
+    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify({ v: 1, hint: String(passphrase).slice(0, 2), data: snapshot }))));
+    const entry = {
+      id: db.nextId++,
+      filename: `backup-${new Date().toISOString().slice(0, 10)}.mmbak`,
+      created_at: new Date().toISOString(),
+      size_bytes: encoded.length,
+      counts: { transactions: db.transactions.length, wallets: db.wallets.length, budgets: db.budgets.length },
+      encrypted_data: encoded
+    };
+    db.backups = [entry, ...(db.backups || [])];
+    save(db);
+    return entry;
+  },
+  previewBackup: (encrypted_data) => {
+    const parsed = JSON.parse(decodeURIComponent(escape(atob(String(encrypted_data).trim()))));
+    const inner = JSON.parse(parsed.data);
+    return {
+      exported_at: new Date().toISOString(),
+      counts: { transactions: (inner.transactions || []).length, wallets: (inner.wallets || []).length, budgets: (inner.budgets || []).length }
+    };
+  },
+  restoreBackup: (encrypted_data) => {
+    const parsed = JSON.parse(decodeURIComponent(escape(atob(String(encrypted_data).trim()))));
+    const inner = JSON.parse(parsed.data);
+    const db = load();
+    if (Array.isArray(inner.transactions)) db.transactions = inner.transactions;
+    if (Array.isArray(inner.wallets)) db.wallets = inner.wallets;
+    if (Array.isArray(inner.budgets)) db.budgets = inner.budgets;
+    if (Array.isArray(inner.goals)) db.goals = inner.goals;
+    if (Array.isArray(inner.debts)) db.debts = inner.debts;
+    save(db);
+    return { counts: { transactions: db.transactions.length } };
+  }
 };

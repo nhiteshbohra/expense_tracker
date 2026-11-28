@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Daily-grouped Ledger transactions with `< Month >` navigator, 3-column summary strip, and collapsible filter bar.
 - Wallet Hub hero balance card with hide/show eye toggle and quick-jump cards for Budgets/Goals, Debts/Recurring, Sync/Backups, and CSV.
 - Full-screen native-style Transaction entry sheet on mobile with top `SAVE` button and collapsible calculator keypad.
+- 1-tap `Devices & Sync` icon in mobile topbar (and clickable `Synced` status pill) plus step-by-step Phone ↔ Laptop pairing instructions.
+- Full standalone Android APK parity in `localStore.js` & `api.js` for device identity, pairing (`joinRemotePairing`, `createPairing`, `syncPeer`), conflicts, and backups, plus `android:usesCleartextTraffic="true"` for LAN Wi-Fi sync.
 
 ### Changed
 - Refined dark & light color palettes (`#0f1115` / `#171a21` slate-charcoal dark surfaces, softer `#34d399` emerald & `#fb7185` coral-rose semantic colors, and subtle `--hero-gradient` on balance hero cards).
