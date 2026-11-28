@@ -1,26 +1,39 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Money Manager",
+  "productName": "RupeeTrack",
   "version": "1.0.0",
-  "identifier": "com.ktwapps.expensetracker.local",
+  "identifier": "com.rupeetrack.desktop",
   "build": {
-    "frontendDist": "../public"
+    "beforeBuildCommand": "npm run build:server"
   },
   "app": {
+    "withGlobalTauri": false,
     "windows": [
       {
-        "title": "Money Manager",
-        "width": 1200,
-        "height": 800,
-        "resizable": true
+        "label": "main",
+        "title": "RupeeTrack",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 390,
+        "minHeight": 640
       }
-    ],
-    "security": {
-      "csp": null
-    }
+    ]
   },
   "bundle": {
     "active": true,
-    "targets": ["msi", "nsis"]
+    "targets": ["nsis", "appimage"],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "resources/server.cjs",
+      "resources/public"
+    ],
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
   }
 }

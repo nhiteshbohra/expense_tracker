@@ -1,0 +1,12 @@
+[package]
+name = "rupeetrack"
+version = "1.0.0"
+description = "RupeeTrack Personal Finance & Expense Tracker"
+authors = ["nhiteshbohra"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }

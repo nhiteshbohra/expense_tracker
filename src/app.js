@@ -27,7 +27,7 @@ function resolveDefaultCsvPath(rootDir) {
  * @returns {{ app: import('express').Express, db: import('node:sqlite').DatabaseSync, close: () => void }}
  */
 function createApp({ dbPath, csvPath, seed = true } = {}) {
-  const rootDir = path.resolve(__dirname, '..');
+  const rootDir = fs.existsSync(path.join(__dirname, 'public')) ? __dirname : path.resolve(__dirname, '..');
   const resolvedDbPath = dbPath || path.join(rootDir, 'expenses.db');
   const resolvedCsvPath =
     csvPath !== undefined ? csvPath : resolveDefaultCsvPath(rootDir);

@@ -57,7 +57,7 @@ function startServer({
 
     if (process.env.ENABLE_AUTO_BACKUP !== 'false') {
       const backupPass = process.env.AUTO_BACKUP_PASSPHRASE || 'local-auto-backup-key';
-      const backupDir = path.join(__dirname, 'backups');
+      const backupDir = path.join(path.dirname(dbPath), 'backups');
       try {
         runDailyAutoBackup(db, { backupDir, passphrase: backupPass, retentionCount: 7 });
       } catch (_) {}

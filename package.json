@@ -2,13 +2,12 @@
   "name": "rupeetrack",
   "version": "1.0.0",
   "description": "Cross-platform Money Manager Expense Tracker with modular Express/SQLite backend and PWA frontend",
-  "main": "electron/main.js",
+  "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "electron": "electron electron/main.js",
-    "build:win": "electron-builder --win portable --publish never",
-    "build:linux": "electron-builder --linux AppImage --publish never",
+    "build:server": "esbuild server.js --bundle --platform=node --target=node22 --external:node:sqlite --outfile=src-tauri/resources/server.cjs && node -e \"const fs=require('fs'); fs.cpSync('public','src-tauri/resources/public',{recursive:true});\"",
+    "tauri": "tauri",
     "demo:pair": "node scripts/demo-phone-laptop.js",
     "verify:pair": "node scripts/verify-phone-laptop.js",
     "build:apk": "bash scripts/build-apk.sh",
@@ -17,37 +16,6 @@
     "test:e2e": "node --test tests/e2e/*.test.js",
     "test:all": "node --test tests/unit/*.test.js tests/sync/*.test.js tests/e2e/*.test.js",
     "test": "node --test tests/unit/*.test.js"
-  },
-  "build": {
-    "appId": "com.rupeetrack.desktop",
-    "productName": "RupeeTrack",
-    "directories": {
-      "output": "dist-desktop"
-    },
-    "files": [
-      "electron/**/*",
-      "server.js",
-      "src/**/*",
-      "public/**/*",
-      "package.json",
-      "!node_modules/@capacitor*",
-      "!node_modules/@ionic*"
-    ],
-    "win": {
-      "target": [
-        "portable"
-      ],
-      "icon": "public/assets/icons/icon-512.png",
-      "artifactName": "RupeeTrack-Windows-x64.${ext}"
-    },
-    "linux": {
-      "target": [
-        "AppImage"
-      ],
-      "icon": "public/assets/icons/icon-512.png",
-      "category": "Finance",
-      "artifactName": "RupeeTrack-Linux-x64.${ext}"
-    }
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
@@ -58,7 +26,7 @@
     "express": "^4.18.3"
   },
   "devDependencies": {
-    "electron": "^45.5.0",
-    "electron-builder": "^26.18.0"
+    "@tauri-apps/cli": "^2.12.6",
+    "esbuild": "^0.28.2"
   }
 }

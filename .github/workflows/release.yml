@@ -1,4 +1,4 @@
-name: Release Build (Windows, Linux, Android)
+Hello. I'm going to go to the table, and I'm going to go to the table. name: Release Build (Windows, Linux, Android)
 
 on:
   push:
@@ -22,14 +22,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install dependencies and build Windows Desktop .exe
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install dependencies and build Windows Tauri .exe
         run: |
           npm ci
-          npm run build:win
+          npx tauri build --bundles nsis
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
-          path: dist-desktop/RupeeTrack-Windows-x64.exe
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
 
   build-linux:
     runs-on: ubuntu-latest
@@ -38,14 +39,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install dependencies and build Linux Desktop AppImage
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Install dependencies and build Linux Tauri AppImage
         run: |
           npm ci
-          npm run build:linux
+          npx tauri build --bundles appimage
       - uses: actions/upload-artifact@v4
         with:
           name: linux-release
-          path: dist-desktop/RupeeTrack-Linux-x64.AppImage
+          path: src-tauri/target/release/bundle/appimage/*.AppImage
 
   build-android:
     runs-on: ubuntu-latest
@@ -83,12 +89,14 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             TAG="${{ github.event.inputs.tag }}"
           fi
+          mv dist/windows-release/*-setup.exe dist/windows-release/RupeeTrack-Windows-x64.exe
+          mv dist/linux-release/*.AppImage dist/linux-release/RupeeTrack-Linux-x64.AppImage
           gh release create "$TAG" \
             dist/windows-release/RupeeTrack-Windows-x64.exe \
             dist/linux-release/RupeeTrack-Linux-x64.AppImage \
             dist/android-release/RupeeTrack.apk \
             --title "RupeeTrack $TAG" \
-            --notes "Standalone desktop & mobile apps for Windows (.exe), Linux (.AppImage), Android (.apk), and Source Code." \
+            --notes "Lightweight Tauri v2 desktop & mobile apps for Windows (.exe), Linux (.AppImage), Android (.apk), and Source Code." \
             --latest || gh release upload "$TAG" \
             dist/windows-release/RupeeTrack-Windows-x64.exe \
             dist/linux-release/RupeeTrack-Linux-x64.AppImage \
