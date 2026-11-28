@@ -59,6 +59,7 @@ function createSchema(db) {
       type       TEXT NOT NULL CHECK(type IN ('Expense', 'Income')),
       color      TEXT DEFAULT '#059669',
       icon       TEXT DEFAULT 'tag',
+      parent_id  INTEGER DEFAULT NULL,
       created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
     );
 
@@ -291,6 +292,9 @@ function createSchema(db) {
       created_at      TEXT NOT NULL
     );
   `);
+  try {
+    db.exec('ALTER TABLE categories ADD COLUMN parent_id INTEGER DEFAULT NULL');
+  } catch (_) {}
 }
 
 function ensureLocalDeviceIdentity(db) {

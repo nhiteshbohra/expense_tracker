@@ -987,7 +987,8 @@ window.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => switchView(btn.dataset.settingsJump));
   });
   document.getElementById('btn-settings-add-category')?.addEventListener('click', () => {
-    openModal('modal-category');
+    renderManageCategories(state.manageCatTab || 'Expense');
+    openModal('modal-manage-categories');
   });
   document.getElementById('btn-settings-theme')?.addEventListener('click', () => {
     document.getElementById('btn-theme-toggle')?.click();
@@ -1040,17 +1041,119 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-add-category').addEventListener('click', () => openModal('modal-category'));
   document.getElementById('btn-add-tag').addEventListener('click', () => openModal('modal-tag'));
 
+  const populateCatParentSelect = (type, excludeId = null) => {
+    const sel = document.getElementById('cat-parent');
+    if (!sel) return;
+    const tops = (state.categories || []).filter((c) => c.type === type && !c.parent_id && c.id !== excludeId);
+    sel.innerHTML = '<option value="">None (Top-level Category)</option>' +
+      tops.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+  };
+
+  const openCategoryForm = ({ cat = null, type = 'Expense', parentId = '' } = {}) => {
+    state.editingCategoryId = cat ? cat.id : null;
+    document.getElementById('modal-category-title').textContent = cat ? 'Edit Category' : (parentId ? 'Add Subcategory' : 'Create Category');
+    document.getElementById('cat-name').value = cat ? cat.name : '';
+    const catType = cat ? cat.type : type;
+    document.getElementById('cat-type').value = catType;
+    document.getElementById('cat-type').disabled = Boolean(cat);
+    document.getElementById('cat-color').value = (cat && cat.color) || '#059669';
+    populateCatParentSelect(catType, cat ? cat.id : null);
+    document.getElementById('cat-parent').value = cat ? (cat.parent_id || '') : (parentId || '');
+    openModal('modal-category');
+  };
+
+  function renderManageCategories(type = 'Expense') {
+    state.manageCatTab = type;
+    document.querySelectorAll('[data-cat-tab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.catTab === type);
+    });
+    const list = document.getElementById('manage-categories-list');
+    if (!list) return;
+    const all = (state.categories || []).filter((c) => c.type === type);
+    const tops = all.filter((c) => !c.parent_id);
+    if (tops.length === 0) {
+      list.innerHTML = '<div style="padding:24px; text-align:center; color:var(--text-dim); font-size:13px;">No categories yet. Tap + Add to create one.</div>';
+      return;
+    }
+    list.innerHTML = tops.map((c) => {
+      const subs = all.filter((s) => s.parent_id === c.id);
+      return `
+        <div class="settings-row" style="cursor:default;">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="wallet-dot" style="width:12px; height:12px; background:${escapeHtml(c.color || '#059669')};"></span>
+            <div class="settings-row-text">
+              <span class="settings-row-title">${escapeHtml(c.name)}</span>
+              <span class="settings-row-sub">${subs.length} subcategor${subs.length === 1 ? 'y' : 'ies'}</span>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button type="button" class="btn btn-secondary btn-sm btn-cat-addsub" data-id="${c.id}" data-type="${escapeHtml(c.type)}">+ Sub</button>
+            <button type="button" class="btn-icon-sm btn-cat-edit" data-id="${c.id}" title="Edit">${SVG_ICONS.Edit}</button>
+            <button type="button" class="btn-icon-sm btn-cat-del" data-id="${c.id}" title="Delete">${SVG_ICONS.Trash}</button>
+          </div>
+        </div>
+        ${subs.map((s) => `
+          <div class="settings-row" style="cursor:default; padding-left:34px; background:var(--surface-subtle);">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span style="color:var(--text-dim);">↳</span>
+              <span class="settings-row-title" style="font-size:13.5px;">${escapeHtml(s.name)}</span>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <button type="button" class="btn-icon-sm btn-cat-edit" data-id="${s.id}" title="Edit">${SVG_ICONS.Edit}</button>
+              <button type="button" class="btn-icon-sm btn-cat-del" data-id="${s.id}" title="Delete">${SVG_ICONS.Trash}</button>
+            </div>
+          </div>
+        `).join('')}
+      `;
+    }).join('');
+
+    list.querySelectorAll('.btn-cat-addsub').forEach((b) => b.addEventListener('click', () => {
+      openCategoryForm({ type: b.dataset.type, parentId: Number(b.dataset.id) });
+    }));
+    list.querySelectorAll('.btn-cat-edit').forEach((b) => b.addEventListener('click', () => {
+      const cat = (state.categories || []).find((c) => c.id === Number(b.dataset.id));
+      if (cat) openCategoryForm({ cat });
+    }));
+    list.querySelectorAll('.btn-cat-del').forEach((b) => b.addEventListener('click', async () => {
+      try {
+        await api.deleteCategory(Number(b.dataset.id));
+        showToast('✓', 'Category deleted');
+        await loadAllData();
+        renderManageCategories(state.manageCatTab || 'Expense');
+      } catch (err) { showToast('!', err.message); }
+    }));
+  }
+
+  document.querySelectorAll('[data-cat-tab]').forEach((b) => {
+    b.addEventListener('click', () => renderManageCategories(b.dataset.catTab));
+  });
+  document.getElementById('btn-open-new-cat')?.addEventListener('click', () => {
+    openCategoryForm({ type: state.manageCatTab || 'Expense' });
+  });
+  document.getElementById('cat-type')?.addEventListener('change', (e) => {
+    populateCatParentSelect(e.target.value, state.editingCategoryId);
+  });
+
   document.getElementById('btn-save-category').addEventListener('click', async () => {
     const name = document.getElementById('cat-name').value.trim();
     const type = document.getElementById('cat-type').value;
     const color = document.getElementById('cat-color').value || '#059669';
+    const parentVal = document.getElementById('cat-parent')?.value;
+    const parent_id = parentVal ? Number(parentVal) : null;
     if (!name) return;
     try {
-      await api.createCategory({ name, type, color });
-      showToast('✓', 'Category created');
+      if (state.editingCategoryId) {
+        await api.updateCategory(state.editingCategoryId, { name, color, parent_id });
+        showToast('✓', 'Category updated');
+      } else {
+        await api.createCategory({ name, type, color, parent_id });
+        showToast('✓', parent_id ? 'Subcategory created' : 'Category created');
+      }
+      state.editingCategoryId = null;
       document.getElementById('cat-name').value = '';
       closeModal('modal-category');
       await loadAllData();
+      renderManageCategories(type);
     } catch (err) { showToast('!', err.message); }
   });
 

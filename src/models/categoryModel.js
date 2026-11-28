@@ -18,14 +18,33 @@ function createCategoryModel(db) {
     return db.prepare('SELECT * FROM categories ORDER BY type ASC, name ASC').all();
   }
 
-  function create({ name, type, color, icon }) {
+  function create({ name, type, color, icon, parent_id = null }) {
     const info = db
       .prepare(
-        `INSERT INTO categories (name, type, color, icon)
-         VALUES (?, ?, ?, ?)`
+        `INSERT INTO categories (name, type, color, icon, parent_id)
+         VALUES (?, ?, ?, ?, ?)`
       )
-      .run(name, type, color || '#8b5cf6', icon || 'tag');
+      .run(name, type, color || '#8b5cf6', icon || 'tag', parent_id || null);
     return findById(info.lastInsertRowid);
+  }
+
+  function update(id, { name, color, icon, parent_id }) {
+    const existing = findById(id);
+    if (!existing) return null;
+    const nextName = name !== undefined ? String(name).trim() : existing.name;
+    const nextColor = color !== undefined ? color : existing.color;
+    const nextIcon = icon !== undefined ? icon : existing.icon;
+    const nextParent = parent_id !== undefined ? parent_id : existing.parent_id;
+
+    db.prepare(
+      `UPDATE categories SET name = ?, color = ?, icon = ?, parent_id = ? WHERE id = ?`
+    ).run(nextName, nextColor, nextIcon, nextParent, id);
+
+    if (nextName !== existing.name) {
+      db.prepare('UPDATE transactions SET category = ? WHERE category = ?').run(nextName, existing.name);
+      db.prepare('UPDATE budgets SET category = ? WHERE category = ?').run(nextName, existing.name);
+    }
+    return findById(id);
   }
 
   function createIfNotExists({ name, type, color, icon }) {
@@ -37,6 +56,7 @@ function createCategoryModel(db) {
   }
 
   function remove(id) {
+    db.prepare('DELETE FROM categories WHERE parent_id = ?').run(id);
     const info = db.prepare('DELETE FROM categories WHERE id = ?').run(id);
     return info.changes > 0;
   }
@@ -50,6 +70,7 @@ function createCategoryModel(db) {
     findByName,
     findAll,
     create,
+    update,
     createIfNotExists,
     remove,
     countAll

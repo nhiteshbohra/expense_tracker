@@ -192,6 +192,15 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(p)
       }), payload),
+  updateCategory: (id, payload) =>
+    withNativeFallback('updateCategory', (i, p) =>
+      mutate(`/api/categories/${i}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), id, payload),
+  deleteCategory: (id) =>
+    withNativeFallback('deleteCategory', (i) => mutate(`/api/categories/${i}`, { method: 'DELETE' }), id),
 
   getBudgets: () => withNativeFallback('getBudgets', () => rawFetch('/api/budgets')),
   saveBudget: (payload) =>

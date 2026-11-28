@@ -180,10 +180,43 @@ export const localStore = {
   getCategories: () => load().categories,
   createCategory: (payload) => {
     const db = load();
-    const c = { id: ++db.nextId, color: '#059669', ...payload };
+    const c = {
+      id: ++db.nextId,
+      color: '#059669',
+      parent_id: payload.parent_id ? Number(payload.parent_id) : null,
+      ...payload
+    };
     db.categories.push(c);
     save(db);
     return c;
+  },
+  updateCategory: (id, payload) => {
+    const db = load();
+    let updated = null;
+    db.categories = db.categories.map((c) => {
+      if (c.id !== Number(id)) return c;
+      const oldName = c.name;
+      updated = {
+        ...c,
+        ...(payload.name !== undefined ? { name: String(payload.name).trim() } : {}),
+        ...(payload.color !== undefined ? { color: payload.color } : {}),
+        ...(payload.parent_id !== undefined ? { parent_id: payload.parent_id ? Number(payload.parent_id) : null } : {})
+      };
+      if (updated.name !== oldName) {
+        db.transactions = db.transactions.map((t) => (t.category === oldName ? { ...t, category: updated.name } : t));
+        db.budgets = db.budgets.map((b) => (b.category === oldName ? { ...b, category: updated.name } : b));
+      }
+      return updated;
+    });
+    save(db);
+    return updated;
+  },
+  deleteCategory: (id) => {
+    const db = load();
+    const numId = Number(id);
+    db.categories = db.categories.filter((c) => c.id !== numId && c.parent_id !== numId);
+    save(db);
+    return { ok: true };
   },
   getBudgets: () => {
     const db = load();

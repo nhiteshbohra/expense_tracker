@@ -46,10 +46,33 @@ function createCategoryController({ db, sseService }) {
       name,
       type,
       color: body.color || '#8b5cf6',
-      icon: body.icon || 'tag'
+      icon: body.icon || 'tag',
+      parent_id: body.parent_id ? Number(body.parent_id) : null
     });
     sseService.broadcast('category_created', created);
     res.status(201).json(created);
+  });
+
+  const update = asyncHandler((req, res) => {
+    const id = parsePositiveId(req.params.id);
+    const body = req.body || {};
+    const name = body.name !== undefined ? String(body.name).trim() : undefined;
+    if (name !== undefined && !name) {
+      throw new AppError('Category name is required', 400, 'INVALID_NAME');
+    }
+    const existing = categoryModel.findById(id);
+    if (!existing) throw new AppError('Category not found', 404, 'NOT_FOUND');
+    if (name && name !== existing.name && categoryModel.findByName(name)) {
+      throw new AppError(`Category "${name}" already exists`, 409, 'CONFLICT');
+    }
+    const updated = categoryModel.update(id, {
+      name,
+      color: body.color,
+      icon: body.icon,
+      parent_id: body.parent_id !== undefined ? (body.parent_id ? Number(body.parent_id) : null) : undefined
+    });
+    sseService.broadcast('category_updated', updated);
+    res.json(updated);
   });
 
   const remove = asyncHandler((req, res) => {
@@ -62,7 +85,7 @@ function createCategoryController({ db, sseService }) {
     res.json({ ok: true, id });
   });
 
-  return { list, create, remove };
+  return { list, create, update, remove };
 }
 
 module.exports = { createCategoryController };
