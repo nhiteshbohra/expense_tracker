@@ -20,6 +20,11 @@ export function setTxnType(type) {
     b.classList.toggle('active', b.dataset.type === type);
   });
 
+  const heading = document.getElementById('modal-txn-heading');
+  if (heading) {
+    heading.textContent = state.editingTxnId ? `Edit ${type}` : type;
+  }
+
   const isTransfer = type === 'Transfer';
   const catWrap = document.getElementById('field-category-wrapper');
   const targetWrap = document.getElementById('field-transfer-target');

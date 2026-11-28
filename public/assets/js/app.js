@@ -690,21 +690,36 @@ function renderRecurring() {
 }
 
 function populateDropdowns() {
-  const walletOpts = state.wallets.map((w) => `<option value="${escapeHtml(w.name)}">${escapeHtml(w.name)}</option>`).join('');
-  ['txn-wallet', 'txn-transfer-wallet', 'rec-wallet', 'tpl-wallet'].forEach((id) => {
+  const walletOptsPlain = state.wallets.map((w) => `<option value="${escapeHtml(w.name)}">${escapeHtml(w.name)}</option>`).join('');
+  const walletOptsBal = state.wallets.map((w) => `<option value="${escapeHtml(w.name)}">${escapeHtml(w.name)} · ${formatINR(w.current_balance)}</option>`).join('');
+  ['txn-wallet', 'txn-transfer-wallet'].forEach((id) => {
     const el = document.getElementById(id);
-    if (el) el.innerHTML = walletOpts;
+    if (el) el.innerHTML = walletOptsBal;
   });
-  document.getElementById('filter-wallet').innerHTML = '<option value="">All Wallets</option>' + walletOpts;
+  ['rec-wallet', 'tpl-wallet'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = walletOptsPlain;
+  });
+  document.getElementById('filter-wallet').innerHTML = '<option value="">All Wallets</option>' + walletOptsPlain;
 
-  const catOpts = state.categories.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
+  const tops = state.categories.filter((c) => !c.parent_id);
+  const orderedCats = [];
+  tops.forEach((top) => {
+    orderedCats.push({ ...top, label: top.name });
+    state.categories
+      .filter((sub) => sub.parent_id === top.id)
+      .forEach((sub) => orderedCats.push({ ...sub, label: `↳ ${sub.name}` }));
+  });
+  state.categories.filter((c) => c.parent_id && !tops.some((t) => t.id === c.parent_id)).forEach((c) => orderedCats.push({ ...c, label: c.name }));
+
+  const catOpts = orderedCats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.label)}</option>`).join('');
   ['txn-category', 'rec-category', 'tpl-category'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = catOpts;
   });
-  const expCatOpts = state.categories
+  const expCatOpts = orderedCats
     .filter((c) => c.type === 'Expense')
-    .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`)
+    .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.label)}</option>`)
     .join('');
   document.getElementById('budget-category').innerHTML = '<option value="Overall">Overall</option>' + expCatOpts;
   document.getElementById('filter-cat').innerHTML = '<option value="">All Categories</option>' + catOpts;

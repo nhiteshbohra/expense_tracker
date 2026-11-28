@@ -521,9 +521,9 @@ body {
   cursor: pointer;
 }
 .segment-btn.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
-.segment-btn.active.Expense { color: var(--expense); }
-.segment-btn.active.Income { color: var(--income); }
-.segment-btn.active.Transfer { color: var(--transfer); }
+.segment-btn.active.Expense { background: var(--expense); color: #ffffff; }
+.segment-btn.active.Income { background: var(--accent); color: #ffffff; }
+.segment-btn.active.Transfer { background: #475569; color: #ffffff; }
 
 /* Calculator */
 .calc-container { margin-bottom: 14px; }

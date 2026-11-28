@@ -482,59 +482,57 @@
         <button type="button" class="btn btn-primary btn-sm" id="btn-save-txn-top">SAVE</button>
       </div>
       <div class="segmented-control">
-        <button type="button" class="segment-btn active Expense" data-type="Expense">Expense</button>
         <button type="button" class="segment-btn Income" data-type="Income">Income</button>
+        <button type="button" class="segment-btn active Expense" data-type="Expense">Expense</button>
         <button type="button" class="segment-btn Transfer" data-type="Transfer">Transfer</button>
       </div>
-      <div class="calc-container">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-          <label class="field-label" style="margin-bottom:0;">Amount (₹)</label>
-          <button type="button" class="btn-icon-sm" id="btn-toggle-calc" style="color:var(--accent); font-size:12px; font-weight:600;">Keypad</button>
-        </div>
-        <input type="text" inputmode="decimal" id="calc-input" class="calc-display" placeholder="0.00" />
-        <div class="calc-pad collapsed" id="calc-pad">
-          <button type="button" class="calc-btn" data-calc="7">7</button>
-          <button type="button" class="calc-btn" data-calc="8">8</button>
-          <button type="button" class="calc-btn" data-calc="9">9</button>
-          <button type="button" class="calc-btn op" data-calc="/">÷</button>
-          <button type="button" class="calc-btn" data-calc="4">4</button>
-          <button type="button" class="calc-btn" data-calc="5">5</button>
-          <button type="button" class="calc-btn" data-calc="6">6</button>
-          <button type="button" class="calc-btn op" data-calc="*">&times;</button>
-          <button type="button" class="calc-btn" data-calc="1">1</button>
-          <button type="button" class="calc-btn" data-calc="2">2</button>
-          <button type="button" class="calc-btn" data-calc="3">3</button>
-          <button type="button" class="calc-btn op" data-calc="-">-</button>
-          <button type="button" class="calc-btn" data-calc="C">C</button>
-          <button type="button" class="calc-btn" data-calc="0">0</button>
-          <button type="button" class="calc-btn" data-calc=".">.</button>
-          <button type="button" class="calc-btn op" data-calc="+">+</button>
-          <button type="button" class="calc-btn" data-calc="⌫" style="grid-column: span 2;">⌫</button>
-          <button type="button" class="calc-btn eq" data-calc="=" style="grid-column: span 2;">=</button>
-        </div>
-      </div>
       <div class="form-stack">
+        <div>
+          <label class="field-label">Date &amp; Time</label>
+          <input type="datetime-local" id="txn-datetime" class="input-field" />
+        </div>
+        <div class="calc-container" style="margin-bottom:0;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <label class="field-label" style="margin-bottom:0;">Amount (₹)</label>
+            <button type="button" class="btn-icon-sm" id="btn-toggle-calc" style="color:var(--accent); font-size:12px; font-weight:600;">Keypad</button>
+          </div>
+          <input type="text" inputmode="decimal" id="calc-input" class="calc-display" placeholder="0" style="margin-bottom:0;" />
+          <div class="calc-pad collapsed" id="calc-pad" style="margin-top:8px;">
+            <button type="button" class="calc-btn" data-calc="7">7</button>
+            <button type="button" class="calc-btn" data-calc="8">8</button>
+            <button type="button" class="calc-btn" data-calc="9">9</button>
+            <button type="button" class="calc-btn op" data-calc="/">÷</button>
+            <button type="button" class="calc-btn" data-calc="4">4</button>
+            <button type="button" class="calc-btn" data-calc="5">5</button>
+            <button type="button" class="calc-btn" data-calc="6">6</button>
+            <button type="button" class="calc-btn op" data-calc="*">&times;</button>
+            <button type="button" class="calc-btn" data-calc="1">1</button>
+            <button type="button" class="calc-btn" data-calc="2">2</button>
+            <button type="button" class="calc-btn" data-calc="3">3</button>
+            <button type="button" class="calc-btn op" data-calc="-">-</button>
+            <button type="button" class="calc-btn" data-calc="C">C</button>
+            <button type="button" class="calc-btn" data-calc="0">0</button>
+            <button type="button" class="calc-btn" data-calc=".">.</button>
+            <button type="button" class="calc-btn op" data-calc="+">+</button>
+            <button type="button" class="calc-btn" data-calc="⌫" style="grid-column: span 2;">⌫</button>
+            <button type="button" class="calc-btn eq" data-calc="=" style="grid-column: span 2;">=</button>
+          </div>
+        </div>
+        <div>
+          <label class="field-label">Description</label>
+          <input type="text" id="txn-memo" class="input-field" placeholder="Short description" />
+        </div>
         <div id="field-category-wrapper">
           <label class="field-label">Category</label>
           <select id="txn-category" class="select-field"></select>
         </div>
-        <div class="form-row">
-          <div>
-            <label class="field-label" id="label-wallet">Wallet</label>
-            <select id="txn-wallet" class="select-field"></select>
-          </div>
-          <div id="field-transfer-target" style="display:none;">
-            <label class="field-label">To Wallet</label>
-            <select id="txn-transfer-wallet" class="select-field"></select>
-          </div>
-          <div>
-            <label class="field-label">Date &amp; Time</label>
-            <input type="datetime-local" id="txn-datetime" class="input-field" />
-          </div>
-        </div>
         <div>
-          <label class="field-label">Memo / Description</label>
-          <input type="text" id="txn-memo" class="input-field" placeholder="e.g. dinner, grocery, train ticket..." />
+          <label class="field-label" id="label-wallet">Wallet</label>
+          <select id="txn-wallet" class="select-field"></select>
+        </div>
+        <div id="field-transfer-target" style="display:none;">
+          <label class="field-label">To Wallet</label>
+          <select id="txn-transfer-wallet" class="select-field"></select>
         </div>
       </div>
       <button type="button" class="btn btn-primary btn-block desktop-only-btn" id="btn-save-txn">Save Transaction</button>
