@@ -17,6 +17,9 @@ const TRANSACTIONS_DDL = `
     amount_paise            INTEGER,
     currency                TEXT    NOT NULL DEFAULT 'INR',
     memo                    TEXT    NOT NULL DEFAULT '',
+    notes                   TEXT    NOT NULL DEFAULT '',
+    fee                     REAL    NOT NULL DEFAULT 0,
+    receipt_image           TEXT    DEFAULT NULL,
     wallet                  TEXT    NOT NULL DEFAULT 'UPI',
     transfer_wallet         TEXT    DEFAULT NULL,
     origin_device_id        TEXT,
@@ -50,6 +53,7 @@ function createSchema(db) {
       initial_balance    REAL NOT NULL DEFAULT 0.0,
       initial_paise      INTEGER NOT NULL DEFAULT 0,
       exclude_from_total INTEGER NOT NULL DEFAULT 0,
+      archived           INTEGER NOT NULL DEFAULT 0,
       created_at         INTEGER NOT NULL DEFAULT (strftime('%s','now'))
     );
 
@@ -391,6 +395,10 @@ function migrateDatabase(db) {
   db.exec(INDEX_DDL);
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_uuid_unique ON transactions(uuid) WHERE uuid IS NOT NULL;');
 
+  addColumnIfMissing(db, 'transactions', 'notes', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'transactions', 'fee', 'REAL NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'transactions', 'receipt_image', 'TEXT DEFAULT NULL');
+  addColumnIfMissing(db, 'wallets', 'archived', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'wallets', 'initial_paise', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'budgets', 'limit_paise', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'recurring', 'amount_paise', 'INTEGER NOT NULL DEFAULT 0');

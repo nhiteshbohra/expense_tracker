@@ -914,6 +914,33 @@ body {
   font-weight: 800;
   font-size: 15px;
 }
+.icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  padding: 6px 0;
+}
+.icon-pick-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  cursor: pointer;
+}
+.icon-pick-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
 
 /* Accessibility & Reduced Motion */
 button:focus-visible, input:focus-visible, select:focus-visible {

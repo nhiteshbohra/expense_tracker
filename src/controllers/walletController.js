@@ -30,6 +30,13 @@ function createWalletController({ db, sseService }) {
     res.json(updated);
   });
 
+  const adjustBalance = asyncHandler((req, res) => {
+    const id = parsePositiveId(req.params.id);
+    const result = walletService.adjustBalance(id, req.body?.target_balance);
+    sseService.broadcast('wallet_updated', result.wallet);
+    res.json(result);
+  });
+
   const remove = asyncHandler((req, res) => {
     const id = parsePositiveId(req.params.id);
     const result = walletService.remove(id);
@@ -37,7 +44,7 @@ function createWalletController({ db, sseService }) {
     res.json(result);
   });
 
-  return { list, create, update, remove };
+  return { list, create, update, adjustBalance, remove };
 }
 
 module.exports = { createWalletController };

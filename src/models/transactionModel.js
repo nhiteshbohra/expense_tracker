@@ -116,7 +116,7 @@ function createTransactionModel(db) {
     };
   }
 
-  function create({ date, type, category, amount, currency, memo, wallet, transfer_wallet }) {
+  function create({ date, type, category, amount, currency, memo, notes = '', fee = 0, receipt_image = null, wallet, transfer_wallet }) {
     return withSavepoint(db, 'sp_txn_create', () => {
       const identity = db.prepare('SELECT device_id FROM local_device_identity WHERE id = 1').get();
       const deviceId = identity ? identity.device_id : 'local';
@@ -125,16 +125,19 @@ function createTransactionModel(db) {
       const amountReal = amountPaise / 100;
       const now = new Date().toISOString();
       const normalizedMemo = memo !== undefined && memo !== null ? String(memo) : '';
+      const normalizedNotes = notes !== undefined && notes !== null ? String(notes) : '';
+      const normalizedFee = Number.isFinite(Number(fee)) && Number(fee) > 0 ? Number(fee) : 0;
+      const normalizedReceipt = receipt_image || null;
       const normalizedWallet = wallet || 'UPI';
       const normalizedCurrency = currency || 'INR';
 
       const info = db
         .prepare(
           `INSERT INTO transactions (
-            uuid, date, type, category, amount, amount_paise, currency, memo,
+            uuid, date, type, category, amount, amount_paise, currency, memo, notes, fee, receipt_image,
             wallet, transfer_wallet, origin_device_id, last_modified_device_id,
             revision, updated_at, deleted_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL)`
         )
         .run(
           uuid,
@@ -145,6 +148,9 @@ function createTransactionModel(db) {
           amountPaise,
           normalizedCurrency,
           normalizedMemo,
+          normalizedNotes,
+          normalizedFee,
+          normalizedReceipt,
           normalizedWallet,
           transfer_wallet || null,
           deviceId,
@@ -174,7 +180,7 @@ function createTransactionModel(db) {
     });
   }
 
-  function update(id, { date, type, category, amount, currency, memo, wallet, transfer_wallet }) {
+  function update(id, { date, type, category, amount, currency, memo, notes, fee, receipt_image, wallet, transfer_wallet }) {
     return withSavepoint(db, 'sp_txn_update', () => {
       const existing = findById(id);
       if (!existing) return null;
@@ -185,6 +191,9 @@ function createTransactionModel(db) {
       const amountReal = amountPaise / 100;
       const now = new Date().toISOString();
       const normalizedMemo = memo !== undefined && memo !== null ? String(memo) : '';
+      const normalizedNotes = notes !== undefined ? String(notes || '') : (existing.notes || '');
+      const normalizedFee = fee !== undefined ? (Number.isFinite(Number(fee)) && Number(fee) > 0 ? Number(fee) : 0) : (existing.fee || 0);
+      const normalizedReceipt = receipt_image !== undefined ? (receipt_image || null) : (existing.receipt_image || null);
       const normalizedCurrency = currency || 'INR';
 
       const changedFields = [];
@@ -207,7 +216,8 @@ function createTransactionModel(db) {
       db.prepare(
         `UPDATE transactions
          SET date = ?, type = ?, category = ?, amount = ?, amount_paise = ?, currency = ?, memo = ?,
-             wallet = ?, transfer_wallet = ?, last_modified_device_id = ?, revision = revision + 1, updated_at = ?
+             notes = ?, fee = ?, receipt_image = ?, wallet = ?, transfer_wallet = ?,
+             last_modified_device_id = ?, revision = revision + 1, updated_at = ?
          WHERE id = ? AND deleted_at IS NULL`
       ).run(
         date,
@@ -217,6 +227,9 @@ function createTransactionModel(db) {
         amountPaise,
         normalizedCurrency,
         normalizedMemo,
+        normalizedNotes,
+        normalizedFee,
+        normalizedReceipt,
         wallet,
         transfer_wallet || null,
         deviceId,

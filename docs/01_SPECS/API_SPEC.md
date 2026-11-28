@@ -48,3 +48,8 @@
 - `POST /api/templates` — Create a new quick log preset (`name`, `type`, `category`, `amount`, `wallet`, `memo`).
 - `PUT /api/templates/:id` — Update an existing quick log preset's `name`, `type`, `category`, `amount`, `wallet`, and `memo`.
 - `DELETE /api/templates/:id` — Delete a quick log preset by ID.
+
+### Wallets & Transactions Extensions
+- `POST /api/wallets/:id/adjust` — Adjust wallet current balance to `target_balance` by logging an automatic balance adjustment transaction.
+- `PUT /api/wallets/:id` — Supports `name`, `color`, `icon`, `initial_balance`, `exclude_from_total`, and `archived`.
+- `POST/PUT /api/transactions` — Supports `notes`, `fee` (Transfer fee), and `receipt_image` (optional image data URL).

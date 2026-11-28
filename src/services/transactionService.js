@@ -90,6 +90,19 @@ function createTransactionService(db) {
 
     const memo =
       payload.memo !== undefined && payload.memo !== null ? String(payload.memo) : '';
+    const notes =
+      payload.notes !== undefined && payload.notes !== null ? String(payload.notes) : '';
+    const fee =
+      type === 'Transfer' && payload.fee !== undefined && payload.fee !== null && payload.fee !== ''
+        ? Number(payload.fee)
+        : 0;
+    if (!Number.isFinite(fee) || fee < 0) {
+      throw new AppError('fee must be a non-negative finite number', 400, 'INVALID_AMOUNT');
+    }
+    const receipt_image =
+      typeof payload.receipt_image === 'string' && payload.receipt_image.startsWith('data:image/')
+        ? payload.receipt_image.slice(0, 500000)
+        : null;
 
     return {
       date: isoDate,
@@ -98,6 +111,9 @@ function createTransactionService(db) {
       amount,
       currency,
       memo,
+      notes,
+      fee,
+      receipt_image,
       wallet,
       transfer_wallet: transferWallet
     };

@@ -182,6 +182,20 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(p)
       }), payload),
+  updateWallet: (id, payload) =>
+    withNativeFallback('updateWallet', (i, p) =>
+      mutate(`/api/wallets/${i}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), id, payload),
+  adjustWalletBalance: (id, target_balance) =>
+    withNativeFallback('adjustWalletBalance', (i, tb) =>
+      mutate(`/api/wallets/${i}/adjust`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_balance: tb })
+      }), id, target_balance),
 
   deleteWallet: (id) => withNativeFallback('deleteWallet', (i) => mutate(`/api/wallets/${i}`, { method: 'DELETE' }), id),
   getCategories: () => withNativeFallback('getCategories', () => rawFetch('/api/categories')),

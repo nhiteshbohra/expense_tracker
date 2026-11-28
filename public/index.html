@@ -134,15 +134,24 @@
             <div class="wallets-grid" id="dashboard-wallets"></div>
           </div>
 
-          <div class="charts-grid">
-            <div class="panel" style="margin-bottom:0;">
+          <div class="segmented-control" id="stats-mode-tabs" style="grid-template-columns:repeat(3,1fr); margin-bottom:12px;">
+            <button type="button" class="segment-btn active" data-stats-tab="all">Overview</button>
+            <button type="button" class="segment-btn" data-stats-tab="category">Category</button>
+            <button type="button" class="segment-btn" data-stats-tab="weekly">Weekly</button>
+          </div>
+          <div class="charts-grid" id="charts-overview-grid">
+            <div class="panel" id="panel-chart-category" style="margin-bottom:0;">
               <div class="panel-title" style="margin-bottom:14px;">Spending by Category</div>
               <div class="chart-box"><canvas id="categoryChart"></canvas></div>
             </div>
-            <div class="panel" style="margin-bottom:0;">
+            <div class="panel" id="panel-chart-trend" style="margin-bottom:0;">
               <div class="panel-title" style="margin-bottom:14px;">Monthly Cashflow</div>
               <div class="chart-box"><canvas id="trendChart"></canvas></div>
             </div>
+          </div>
+          <div class="panel" id="panel-stats-weekly" style="display:none; margin-top:12px;">
+            <div class="panel-title" style="margin-bottom:10px;">Weekly Breakdown</div>
+            <div id="weekly-stats-list" class="settings-list" style="margin-bottom:0;"></div>
           </div>
 
           <div class="panel">
@@ -267,6 +276,13 @@
             <div class="wallets-grid" id="full-wallets-grid"></div>
           </div>
 
+          <div class="panel" id="archived-wallets-section" style="display:none;">
+            <div class="panel-header">
+              <div class="panel-title">ARCHIVED WALLETS</div>
+            </div>
+            <div class="settings-list" id="archived-wallets-list" style="margin-bottom:0;"></div>
+          </div>
+
           <div class="wallet-shortcuts-grid">
             <button type="button" class="wallet-shortcut-card" data-jump="budgets-goals">
               <span class="wallet-shortcut-title">Budgets &amp; Goals</span>
@@ -302,6 +318,10 @@
               <div class="panel-title">Savings Goals</div>
               <button class="btn btn-primary btn-sm" id="btn-add-goal">+ New Goal</button>
             </div>
+            <div class="segmented-control" id="goal-tabs" style="grid-template-columns:1fr 1fr;">
+              <button type="button" class="segment-btn active" data-goal-tab="ongoing">Ongoing</button>
+              <button type="button" class="segment-btn" data-goal-tab="reached">Reached</button>
+            </div>
             <div class="goals-grid" id="goals-container"></div>
           </div>
 
@@ -320,6 +340,11 @@
             <div class="panel-header">
               <div class="panel-title">Debts &amp; Loans</div>
               <button class="btn btn-primary btn-sm" id="btn-add-debt">+ Add Record</button>
+            </div>
+            <div class="segmented-control" id="debt-tabs" style="grid-template-columns:repeat(3,1fr);">
+              <button type="button" class="segment-btn active" data-debt-tab="all">All</button>
+              <button type="button" class="segment-btn" data-debt-tab="Borrowed">Borrowed</button>
+              <button type="button" class="segment-btn" data-debt-tab="Lent">Lent</button>
             </div>
             <div class="debts-list" id="debts-container"></div>
           </div>
@@ -367,6 +392,14 @@
             </button>
             <button type="button" class="settings-row" id="btn-settings-startup">
               <div class="settings-row-text"><span class="settings-row-title">Startup Screen</span><span class="settings-row-sub" id="settings-startup-sub">Statistic</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" id="btn-settings-currency">
+              <div class="settings-row-text"><span class="settings-row-title">Currency</span><span class="settings-row-sub" id="settings-currency-sub">INR (₹)</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" id="btn-settings-passcode">
+              <div class="settings-row-text"><span class="settings-row-title">Passcode Lock</span><span class="settings-row-sub" id="settings-passcode-sub">Off</span></div>
               <span class="settings-chevron">&rsaquo;</span>
             </button>
           </div>
@@ -538,14 +571,138 @@
         </div>
         <div>
           <label class="field-label" id="label-wallet">Wallet</label>
-          <select id="txn-wallet" class="select-field"></select>
+          <button type="button" id="btn-pick-wallet" class="select-field cat-picker-trigger">
+            <span class="cat-picker-value">
+              <span id="pick-wallet-badge"></span>
+              <span id="pick-wallet-label">UPI</span>
+            </span>
+            <span class="settings-chevron">›</span>
+          </button>
+          <select id="txn-wallet" class="select-field" style="display:none;"></select>
         </div>
         <div id="field-transfer-target" style="display:none;">
           <label class="field-label">To Wallet</label>
-          <select id="txn-transfer-wallet" class="select-field"></select>
+          <button type="button" id="btn-pick-transfer-wallet" class="select-field cat-picker-trigger">
+            <span class="cat-picker-value">
+              <span id="pick-transfer-badge"></span>
+              <span id="pick-transfer-label">Cash</span>
+            </span>
+            <span class="settings-chevron">›</span>
+          </button>
+          <select id="txn-transfer-wallet" class="select-field" style="display:none;"></select>
+        </div>
+        <div id="field-transfer-fee" style="display:none;">
+          <label class="field-label">Transfer Fee</label>
+          <input type="number" id="txn-fee" class="input-field" placeholder="0" min="0" step="0.01" />
+        </div>
+        <div>
+          <label class="field-label">Memo / Note</label>
+          <textarea id="txn-notes" class="input-field" rows="2" placeholder="Add a note..."></textarea>
+        </div>
+        <div id="field-txn-recurring" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 0;">
+          <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-muted); cursor:pointer;">
+            <input type="checkbox" id="txn-recurring-toggle" />
+            <span>Repeat automatically</span>
+          </label>
+          <select id="txn-recurring-freq" class="select-field" style="width:auto; display:none; padding:6px 28px 6px 10px;">
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly" selected>Monthly</option>
+            <option value="yearly">Yearly</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Receipt Photo (Optional)</label>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <input type="file" id="txn-receipt-input" accept="image/*" style="font-size:12px; color:var(--text-dim); max-width:220px;" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-receipt" style="display:none;">Remove</button>
+          </div>
+          <img id="txn-receipt-preview" alt="Receipt preview" style="display:none; margin-top:8px; max-height:110px; border-radius:8px; border:1px solid var(--border);" />
         </div>
       </div>
       <button type="button" class="btn btn-primary btn-block desktop-only-btn" id="btn-save-txn">Save Transaction</button>
+    </div>
+  </div>
+
+  <!-- MODAL: CURRENCY PICKER -->
+  <div class="modal-overlay" id="modal-currency">
+    <div class="modal-box">
+      <div class="modal-title"><span>Select Currency</span><button class="modal-close" data-close="modal-currency">&times;</button></div>
+      <div class="settings-list" id="currency-picker-list" style="margin-bottom:0;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: SET PASSCODE -->
+  <div class="modal-overlay" id="modal-set-passcode">
+    <div class="modal-box">
+      <div class="modal-title"><span>Passcode Lock</span><button class="modal-close" data-close="modal-set-passcode">&times;</button></div>
+      <div class="form-stack">
+        <div><label class="field-label">4-Digit PIN (leave blank to disable)</label><input type="password" id="set-passcode-input" class="input-field" inputmode="numeric" maxlength="4" placeholder="e.g. 1234" /></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-save-passcode">Save Passcode</button>
+    </div>
+  </div>
+
+  <!-- PASSCODE LOCK OVERLAY -->
+  <div class="modal-overlay" id="passcode-lock-overlay" style="z-index:9999; backdrop-filter:blur(10px);">
+    <div class="modal-box" style="max-width:340px; text-align:center;">
+      <div class="modal-title" style="justify-content:center;"><span>Enter Passcode</span></div>
+      <div class="form-stack">
+        <input type="password" id="unlock-passcode-input" class="input-field" inputmode="numeric" maxlength="4" placeholder="••••" style="text-align:center; font-size:22px; letter-spacing:8px;" />
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-unlock-passcode">Unlock</button>
+    </div>
+  </div>
+
+  <!-- MODAL: MODULE DETAIL (Budget / Category Drill-down) -->
+  <div class="modal-overlay" id="modal-module-detail">
+    <div class="modal-box modal-txn-sheet">
+      <div class="modal-title modal-txn-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="modal-close" data-close="modal-module-detail" aria-label="Back">&larr;</button>
+          <span id="mod-detail-title">Details</span>
+        </div>
+      </div>
+      <div id="mod-detail-summary" style="margin-bottom:12px;"></div>
+      <div class="txn-list" id="mod-detail-txns" style="max-height:60dvh; overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: WALLET DETAIL -->
+  <div class="modal-overlay" id="modal-wallet-detail">
+    <div class="modal-box modal-txn-sheet">
+      <div class="modal-title modal-txn-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="modal-close" data-close="modal-wallet-detail" aria-label="Back">&larr;</button>
+          <span id="wd-title">Wallet Detail</span>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-wd-archive">Archive</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-wd-adjust">Adjust</button>
+        </div>
+      </div>
+      <div class="wallet-hero-card" style="margin-bottom:14px;">
+        <div class="wallet-hero-label" id="wd-subtitle">Current Balance</div>
+        <div class="wallet-hero-val tabular" id="wd-balance">₹0.00</div>
+        <div style="display:flex; gap:16px; margin-top:8px; font-size:12.5px; color:var(--text-dim);">
+          <span>Income: <strong class="tabular" id="wd-income" style="color:var(--income);">+₹0.00</strong></span>
+          <span>Expense: <strong class="tabular" id="wd-expense" style="color:var(--expense);">-₹0.00</strong></span>
+        </div>
+      </div>
+      <div class="panel-title" style="margin-bottom:8px;">Wallet Transactions</div>
+      <div class="txn-list" id="wd-txn-list" style="max-height:48dvh; overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADJUST WALLET BALANCE -->
+  <div class="modal-overlay" id="modal-adjust-balance">
+    <div class="modal-box">
+      <div class="modal-title"><span>Adjust Balance</span><button class="modal-close" data-close="modal-adjust-balance">&times;</button></div>
+      <div class="form-stack">
+        <div style="font-size:13px; color:var(--text-dim);">Current balance: <strong id="adj-current-label">₹0.00</strong></div>
+        <div><label class="field-label">New Actual Balance</label><input type="number" id="adj-target-balance" class="input-field" step="0.01" /></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="btn-confirm-adjust-balance">Confirm Adjustment</button>
     </div>
   </div>
 
@@ -556,8 +713,13 @@
       <div class="form-stack">
         <div><label class="field-label">Wallet Name</label><input type="text" id="wallet-name" class="input-field" placeholder="e.g. HDFC Bank, Paytm" /></div>
         <div class="form-row">
-          <div><label class="field-label">Initial Balance (₹)</label><input type="number" id="wallet-initial" class="input-field" value="0" /></div>
+          <div><label class="field-label">Initial Balance</label><input type="number" id="wallet-initial" class="input-field" value="0" /></div>
           <div><label class="field-label">Color</label><input type="color" id="wallet-color" class="input-field" value="#059669" style="height:38px; padding:4px;" /></div>
+        </div>
+        <div>
+          <label class="field-label">Icon</label>
+          <input type="hidden" id="wallet-icon" value="wallet" />
+          <div class="icon-grid" id="wallet-icon-grid"></div>
         </div>
       </div>
       <button type="button" class="btn btn-primary btn-block" id="btn-save-wallet">Create Wallet</button>
@@ -763,6 +925,37 @@
     </div>
   </div>
 
+  <!-- MODAL: SELECT WALLET -->
+  <div class="modal-overlay" id="modal-pick-wallet">
+    <div class="modal-box modal-txn-sheet">
+      <div class="modal-title modal-txn-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="modal-close" data-close="modal-pick-wallet" aria-label="Back">&larr;</button>
+          <span id="pick-wallet-title">Select Wallet</span>
+        </div>
+      </div>
+      <div class="settings-list" id="pick-wallets-list" style="margin-bottom:0; max-height:70dvh; overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: TRANSACTION DETAILS -->
+  <div class="modal-overlay" id="modal-txn-detail">
+    <div class="modal-box modal-txn-sheet">
+      <div class="modal-title modal-txn-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="modal-close" data-close="modal-txn-detail" aria-label="Back">&larr;</button>
+          <span>Transaction Details</span>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-detail-dup">Duplicate</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-detail-edit">Edit</button>
+        </div>
+      </div>
+      <div id="txn-detail-body" style="display:flex; flex-direction:column; gap:12px;"></div>
+      <button type="button" class="btn btn-secondary btn-block" id="btn-detail-delete" style="margin-top:16px; color:var(--danger); border-color:var(--danger);">Delete Transaction</button>
+    </div>
+  </div>
+
   <!-- MODAL: SELECT CATEGORY (Reference-style Picker) -->
   <div class="modal-overlay" id="modal-pick-category">
     <div class="modal-box modal-txn-sheet">
@@ -815,6 +1008,11 @@
         <div>
           <label class="field-label">Parent Category (Optional — for subcategory)</label>
           <select id="cat-parent" class="select-field"><option value="">None (Top-level Category)</option></select>
+        </div>
+        <div>
+          <label class="field-label">Icon</label>
+          <input type="hidden" id="cat-icon" value="tag" />
+          <div class="icon-grid" id="cat-icon-grid"></div>
         </div>
       </div>
       <button type="button" class="btn btn-primary btn-block" id="btn-save-category">Save Category</button>

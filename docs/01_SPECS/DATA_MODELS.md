@@ -32,3 +32,4 @@ erDiagram
 | Migration ID | Description | Applied Date | Reversible |
 | :--- | :--- | :--- | :--- |
 | `0001_init` | Initial base schema creation | 2026-11-28 | Yes |
+| `0002_apk_parity_extensions` | Added `transactions.notes`, `transactions.fee`, `transactions.receipt_image`, and `wallets.archived` | 2026-11-28 | Yes |

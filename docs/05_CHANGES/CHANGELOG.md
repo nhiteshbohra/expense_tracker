@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Transaction Ledger pagination (`#btn-load-more-txns`), local bundled offline `Chart.js` + `qrcode-generator` + `jsQR` (zero external CDN scripts), retained failed-sync recovery queue (`mm_failed_queue`), per-peer discovery sync lock, and accessible pinch-to-zoom viewport.
 - Dedicated Reference-style **Select Category** sheet (`#modal-pick-category`) inside Expense/Income transaction entry with `Expense | Income` tabs, live search, indented subcategories, and a 1-tap `⚙ Manage` shortcut to add, edit/rename, delete, or nest subcategories without leaving the transaction flow.
 - Full Quick Log Presets CRUD (`PUT /api/templates/:id`, `updateTemplate` in `api.js`/`localStore.js`, and `#modal-manage-presets` + Edit/Delete support in `#modal-template`).
+- **base.apk UI & Feature Parity Suite (Items A–G):** Category & Wallet icon gallery (`ICON_GALLERY`), Transaction Entry extras (Wallet Picker sheet, Transfer Fee, Notes, Receipt Photo attachment, Recurring toggle), Transaction Details sheet (`#modal-txn-detail` with Edit/Duplicate/Delete), Wallet Detail + Adjust Balance (`POST /api/wallets/:id/adjust`) + Archive/Restore Wallet, Daily Budget allowance + drill-down, Ongoing/Reached Goal tabs, All/Borrowed/Lent Debt tabs, Weekly Statistics breakdown tab, Passcode PIN lock, and Multi-Currency formatting.
 
 ### Changed
 - Reduced seeded default Quick Log Presets to 2 (`Chai / Tea` and `Metro / Taxi`) in `constants.js` and `localStore.js`.

@@ -10,6 +10,7 @@ function createWalletRoutes({ db, sseService }) {
   router.get('/', controller.list);
   router.post('/', controller.create);
   router.put('/:id', controller.update);
+  router.post('/:id/adjust', controller.adjustBalance);
   router.delete('/:id', controller.remove);
 
   return router;

@@ -84,6 +84,12 @@ function createWalletService(db) {
           ? 1
           : 0
         : existing.exclude_from_total;
+    const nextArchived =
+      payload.archived !== undefined
+        ? parseFlag(payload.archived)
+          ? 1
+          : 0
+        : (existing.archived || 0);
 
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -92,7 +98,8 @@ function createWalletService(db) {
         color: nextColor,
         icon: nextIcon,
         initial_balance: nextBalance,
-        exclude_from_total: nextExclude
+        exclude_from_total: nextExclude,
+        archived: nextArchived
       });
 
       if (nextName !== existing.name) {
@@ -132,10 +139,39 @@ function createWalletService(db) {
     return { ok: true, id };
   }
 
+  function adjustBalance(id, targetBalanceRaw) {
+    const existing = walletModel.findByIdWithBalance(id);
+    if (!existing) {
+      throw new AppError('Wallet not found', 404, 'NOT_FOUND');
+    }
+    const targetBalance = Number(targetBalanceRaw);
+    if (!Number.isFinite(targetBalance)) {
+      throw new AppError('target_balance must be a finite number', 400, 'INVALID_AMOUNT');
+    }
+    const diff = Math.round((targetBalance - Number(existing.current_balance || 0)) * 100) / 100;
+    let adjustmentTxn = null;
+    if (Math.abs(diff) >= 0.01) {
+      adjustmentTxn = transactionModel.create({
+        date: new Date().toISOString(),
+        type: diff > 0 ? 'Income' : 'Expense',
+        category: 'Miscellaneous',
+        amount: Math.abs(diff),
+        currency: 'INR',
+        memo: 'Balance Adjustment',
+        wallet: existing.name
+      });
+    }
+    return {
+      wallet: walletModel.findByIdWithBalance(id),
+      adjustment: adjustmentTxn
+    };
+  }
+
   return {
     list,
     create,
     update,
+    adjustBalance,
     remove
   };
 }

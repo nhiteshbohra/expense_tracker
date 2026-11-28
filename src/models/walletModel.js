@@ -5,7 +5,7 @@ const WALLET_BALANCE_CTE = `
     SELECT wallet AS wallet_name,
            SUM(CASE WHEN type = 'Income' THEN COALESCE(amount_paise, CAST(ROUND(amount * 100) AS INTEGER)) ELSE 0 END) AS total_income_paise,
            SUM(CASE WHEN type = 'Expense' THEN COALESCE(amount_paise, CAST(ROUND(amount * 100) AS INTEGER)) ELSE 0 END) AS total_expense_paise,
-           SUM(CASE WHEN type = 'Transfer' THEN COALESCE(amount_paise, CAST(ROUND(amount * 100) AS INTEGER)) ELSE 0 END) AS transfer_out_paise,
+           SUM(CASE WHEN type = 'Transfer' THEN COALESCE(amount_paise, CAST(ROUND(amount * 100) AS INTEGER)) + CAST(ROUND(COALESCE(fee, 0) * 100) AS INTEGER) ELSE 0 END) AS transfer_out_paise,
            0 AS transfer_in_paise
     FROM transactions
     WHERE deleted_at IS NULL
@@ -116,14 +116,14 @@ function createWalletModel(db) {
     return findByName(name);
   }
 
-  function update(id, { name, color, icon, initial_balance, exclude_from_total }) {
+  function update(id, { name, color, icon, initial_balance, exclude_from_total, archived = 0 }) {
     const info = db
       .prepare(
         `UPDATE wallets
-         SET name = ?, color = ?, icon = ?, initial_balance = ?, exclude_from_total = ?
+         SET name = ?, color = ?, icon = ?, initial_balance = ?, exclude_from_total = ?, archived = ?
          WHERE id = ?`
       )
-      .run(name, color, icon, initial_balance, exclude_from_total ? 1 : 0, id);
+      .run(name, color, icon, initial_balance, exclude_from_total ? 1 : 0, archived ? 1 : 0, id);
     if (info.changes === 0) return null;
     return findByIdWithBalance(id);
   }

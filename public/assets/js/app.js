@@ -1,6 +1,6 @@
 'use strict';
 
-import { state, escapeHtml, formatINR, formatDate, showToast } from './state.js';
+import { state, escapeHtml, formatINR, formatDate, showToast, renderIconBadge, renderIconGrid, CURRENCY_META, getCurrencySymbol } from './state.js';
 import { api, flushOfflineQueue, getPendingSyncCount, saveSnapshotCache, loadSnapshotCache } from './api.js';
 import { handleCalcPress } from './calculator.js';
 import { renderCharts } from './charts.js';
@@ -9,12 +9,14 @@ import {
   closeModal,
   setTxnType,
   openTxnModal,
+  openTxnDetailModal,
   openTemplateModal,
   openGoalFundsModal,
   openDebtPayModal,
   bindModalHandlers,
   getOrderedCategories,
-  syncTxnCategoryUI
+  syncTxnCategoryUI,
+  syncTxnWalletUI
 } from './modals.js';
 
 const VIEW_TITLES = {
@@ -260,16 +262,17 @@ function renderSummary() {
 
 function renderWallets() {
   const mask = (v) => (state.hideBalances ? '₹ ••••••' : formatINR(v));
-  const totalWalletBal = state.wallets.reduce((sum, w) => sum + Number(w.current_balance || 0), 0);
+  const activeWallets = state.wallets.filter((w) => !w.archived);
+  const totalWalletBal = activeWallets.filter((w) => !w.exclude_from_total).reduce((sum, w) => sum + Number(w.current_balance || 0), 0);
   const heroEl = document.getElementById('wallet-hero-balance');
   if (heroEl) heroEl.textContent = mask(totalWalletBal);
 
-  const html = state.wallets
+  const html = activeWallets
     .map((w) => `
-      <div class="wallet-card">
+      <div class="wallet-card" data-wallet-id="${w.id}" style="cursor:pointer;">
         <div class="wallet-top">
           <span class="wallet-name">${escapeHtml(w.name)}</span>
-          <span class="wallet-dot" style="background:${escapeHtml(w.color || '#059669')};"></span>
+          ${renderIconBadge(w.icon || 'wallet', w.color || '#059669', 26)}
         </div>
         <div class="wallet-balance">${mask(w.current_balance)}</div>
         <div class="wallet-meta">
@@ -280,8 +283,76 @@ function renderWallets() {
     `)
     .join('');
 
-  document.getElementById('dashboard-wallets').innerHTML = html;
-  document.getElementById('full-wallets-grid').innerHTML = html;
+  const dashWalletsEl = document.getElementById('dashboard-wallets');
+  const fullWalletsEl = document.getElementById('full-wallets-grid');
+  dashWalletsEl.innerHTML = html;
+  fullWalletsEl.innerHTML = html;
+  [dashWalletsEl, fullWalletsEl].forEach((container) => {
+    container?.querySelectorAll('.wallet-card[data-wallet-id]').forEach((card) => {
+      card.addEventListener('click', () => openWalletDetailModal(Number(card.dataset.walletId)));
+    });
+  });
+
+  const archived = state.wallets.filter((w) => w.archived);
+  const archSec = document.getElementById('archived-wallets-section');
+  const archList = document.getElementById('archived-wallets-list');
+  if (archSec && archList) {
+    archSec.style.display = archived.length ? 'block' : 'none';
+    archList.innerHTML = archived.map((w) => `
+      <div class="settings-row" style="cursor:default;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          ${renderIconBadge(w.icon || 'wallet', w.color || '#64748b', 26)}
+          <div class="settings-row-text">
+            <span class="settings-row-title">${escapeHtml(w.name)}</span>
+            <span class="settings-row-sub">${mask(w.current_balance)}</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm btn-unarchive-wallet" data-id="${w.id}">Restore</button>
+      </div>
+    `).join('');
+    archList.querySelectorAll('.btn-unarchive-wallet').forEach((b) => b.addEventListener('click', async () => {
+      try {
+        await api.updateWallet(Number(b.dataset.id), { archived: 0 });
+        showToast('✓', 'Wallet restored');
+        await loadAllData();
+      } catch (err) { showToast('!', err.message); }
+    }));
+  }
+}
+
+function openWalletDetailModal(walletId) {
+  const w = state.wallets.find((item) => item.id === Number(walletId));
+  if (!w) return;
+  state.activeWalletId = w.id;
+  document.getElementById('wd-title').textContent = w.name;
+  document.getElementById('wd-balance').textContent = formatINR(w.current_balance);
+  document.getElementById('wd-income').textContent = `+${formatINR(w.total_income)}`;
+  document.getElementById('wd-expense').textContent = `-${formatINR(w.total_expense)}`;
+
+  const archBtn = document.getElementById('btn-wd-archive');
+  if (archBtn) {
+    archBtn.textContent = w.archived ? 'Restore' : 'Archive';
+    archBtn.onclick = async () => {
+      try {
+        await api.updateWallet(w.id, { archived: w.archived ? 0 : 1 });
+        showToast('✓', w.archived ? 'Wallet restored' : 'Wallet archived');
+        closeModal('modal-wallet-detail');
+        await loadAllData();
+      } catch (err) { showToast('!', err.message); }
+    };
+  }
+
+  document.getElementById('btn-wd-adjust').onclick = () => {
+    document.getElementById('adj-current-label').textContent = formatINR(w.current_balance);
+    document.getElementById('adj-target-balance').value = String(w.current_balance);
+    openModal('modal-adjust-balance');
+  };
+
+  const wTxns = state.transactions.filter((t) => t.wallet === w.name || t.transfer_wallet === w.name);
+  const listEl = document.getElementById('wd-txn-list');
+  listEl.innerHTML = renderTransactionList(wTxns, true);
+  bindTxnRowActions(listEl);
+  openModal('modal-wallet-detail');
 }
 
 function renderQuickChips() {
@@ -388,6 +459,13 @@ function renderTransactionList(txns, grouped = false) {
 }
 
 function bindTxnRowActions(container) {
+  container.querySelectorAll('.txn-item[data-txn-id]').forEach((row) => {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('.btn-edit-txn, .btn-del-txn')) return;
+      const txn = state.transactions.find((t) => t.id === Number(row.dataset.txnId));
+      if (txn) openTxnDetailModal(txn, loadAllData);
+    });
+  });
   container.querySelectorAll('.btn-edit-txn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const txn = state.transactions.find((t) => t.id === Number(btn.dataset.id));
@@ -506,17 +584,50 @@ function renderCalendar() {
   });
 }
 
+function renderWeeklyStats() {
+  const list = document.getElementById('weekly-stats-list');
+  if (!list) return;
+  const monthPrefix = new Date().toISOString().slice(0, 7);
+  const weeks = [
+    { label: 'Week 1 (1–7)', inc: 0, exp: 0 },
+    { label: 'Week 2 (8–14)', inc: 0, exp: 0 },
+    { label: 'Week 3 (15–21)', inc: 0, exp: 0 },
+    { label: 'Week 4 (22–31)', inc: 0, exp: 0 }
+  ];
+  state.transactions.forEach((t) => {
+    if (!String(t.date || '').startsWith(monthPrefix)) return;
+    const day = Number(String(t.date).slice(8, 10)) || 1;
+    const idx = Math.min(3, Math.floor((day - 1) / 7));
+    if (t.type === 'Income') weeks[idx].inc += Number(t.amount || 0);
+    if (t.type === 'Expense') weeks[idx].exp += Number(t.amount || 0);
+  });
+  list.innerHTML = weeks.map((w) => `
+    <div class="settings-row" style="cursor:default;">
+      <span class="settings-row-title">${w.label}</span>
+      <div class="tabular" style="display:flex; gap:12px; font-size:13px; font-weight:700;">
+        <span style="color:var(--income);">+${formatINR(w.inc)}</span>
+        <span style="color:var(--expense);">-${formatINR(w.exp)}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
 function renderBudgets() {
   const container = document.getElementById('budgets-container');
   if (state.budgets.length === 0) {
     container.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No budgets set yet.</span>';
     return;
   }
+  const now = new Date();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysLeft = Math.max(1, daysInMonth - now.getDate() + 1);
   container.innerHTML = state.budgets
     .map((b) => {
       const statusClass = b.percentage > 100 ? 'danger' : b.percentage > 80 ? 'warning' : '';
+      const remaining = Math.max(0, Number(b.monthly_limit || 0) - Number(b.spent || 0));
+      const dailyAllowance = remaining / daysLeft;
       return `
-        <div class="budget-card">
+        <div class="budget-card" data-budget-cat="${escapeHtml(b.category)}" style="cursor:pointer;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <span style="font-size:14.5px; font-weight:700;">${escapeHtml(b.category)}</span>
             <div style="display:flex; align-items:center; gap:6px;">
@@ -531,10 +642,32 @@ function renderBudgets() {
             <span>Spent: ${formatINR(b.spent)}</span>
             <span>Limit: ${formatINR(b.monthly_limit)}</span>
           </div>
+          <div class="tabular" style="font-size:11.5px; color:var(--text-dim); margin-top:2px;">
+            ${b.spent > b.monthly_limit ? `Over by ${formatINR(b.spent - b.monthly_limit)}` : `${formatINR(dailyAllowance)}/day left (${daysLeft}d)`}
+          </div>
         </div>
       `;
     })
     .join('');
+
+  container.querySelectorAll('.budget-card[data-budget-cat]').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.btn-del-budget')) return;
+      const cat = card.dataset.budgetCat;
+      const monthPrefix = new Date().toISOString().slice(0, 7);
+      const txns = state.transactions.filter((t) =>
+        t.type === 'Expense' &&
+        String(t.date || '').startsWith(monthPrefix) &&
+        (cat === 'Overall' || t.category === cat)
+      );
+      document.getElementById('mod-detail-title').textContent = `${cat} Budget (${monthPrefix})`;
+      document.getElementById('mod-detail-summary').innerHTML = `<div style="font-size:13px; color:var(--text-dim);">${txns.length} expense(s) this month</div>`;
+      const listEl = document.getElementById('mod-detail-txns');
+      listEl.innerHTML = renderTransactionList(txns, true);
+      bindTxnRowActions(listEl);
+      openModal('modal-module-detail');
+    });
+  });
 
   container.querySelectorAll('.btn-del-budget').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -547,11 +680,16 @@ function renderBudgets() {
 
 function renderGoals() {
   const container = document.getElementById('goals-container');
-  if (state.goals.length === 0) {
-    container.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No savings goals yet.</span>';
+  const tab = state.goalTab || 'ongoing';
+  document.querySelectorAll('[data-goal-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.goalTab === tab);
+  });
+  const filtered = state.goals.filter((g) => tab === 'reached' ? Number(g.percentage || 0) >= 100 : Number(g.percentage || 0) < 100);
+  if (filtered.length === 0) {
+    container.innerHTML = `<span style="color:var(--text-dim); font-size:13px;">${tab === 'reached' ? 'No completed goals yet.' : 'No ongoing savings goals yet.'}</span>`;
     return;
   }
-  container.innerHTML = state.goals
+  container.innerHTML = filtered
     .map((g) => `
       <div class="goal-card">
         ${g.image_url ? `<img src="${escapeHtml(g.image_url)}" class="goal-img" alt="${escapeHtml(g.name)}" />` : ''}
@@ -590,11 +728,16 @@ function renderGoals() {
 
 function renderDebts() {
   const container = document.getElementById('debts-container');
-  if (state.debts.length === 0) {
-    container.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No loans or debts recorded.</span>';
+  const tab = state.debtTab || 'all';
+  document.querySelectorAll('[data-debt-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.debtTab === tab);
+  });
+  const filtered = tab === 'all' ? state.debts : state.debts.filter((d) => d.type === tab);
+  if (filtered.length === 0) {
+    container.innerHTML = `<span style="color:var(--text-dim); font-size:13px;">No ${tab === 'all' ? 'loans or debts' : tab.toLowerCase()} records.</span>`;
     return;
   }
-  container.innerHTML = state.debts
+  container.innerHTML = filtered
     .map((d) => {
       const pending = Math.max(0, d.amount - d.paid_amount);
       return `
@@ -713,6 +856,7 @@ function populateDropdowns() {
     if (el) el.innerHTML = catOpts;
   });
   syncTxnCategoryUI();
+  syncTxnWalletUI();
   const expCatOpts = orderedCats
     .filter((c) => c.type === 'Expense')
     .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.label)}</option>`)
@@ -760,6 +904,7 @@ function renderAllViews() {
   renderDebts();
   renderRecurring();
   renderTags();
+  renderWeeklyStats();
   populateDropdowns();
   updateSyncBadge();
   if (state.currentView === 'dashboard') renderCharts();
@@ -1049,11 +1194,121 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('fab-add-btn').addEventListener('click', () => openTxnModal('Expense'));
   document.getElementById('btn-open-transfer').addEventListener('click', () => openTxnModal('Transfer'));
   document.getElementById('btn-tab-transfer').addEventListener('click', () => openTxnModal('Transfer'));
-  document.getElementById('btn-add-wallet').addEventListener('click', () => openModal('modal-wallet'));
+  document.getElementById('btn-add-wallet').addEventListener('click', () => {
+    renderIconGrid('wallet-icon-grid', 'wallet-icon', 'wallet');
+    openModal('modal-wallet');
+  });
+  document.getElementById('btn-confirm-adjust-balance')?.addEventListener('click', async () => {
+    const target = parseFloat(document.getElementById('adj-target-balance')?.value);
+    if (!Number.isFinite(target) || !state.activeWalletId) {
+      showToast('!', 'Enter a valid balance');
+      return;
+    }
+    try {
+      await api.adjustWalletBalance(state.activeWalletId, target);
+      showToast('✓', 'Wallet balance adjusted');
+      closeModal('modal-adjust-balance');
+      await loadAllData();
+      openWalletDetailModal(state.activeWalletId);
+    } catch (err) {
+      showToast('!', err.message);
+    }
+  });
   document.getElementById('btn-add-budget').addEventListener('click', () => openModal('modal-budget'));
   document.getElementById('btn-add-goal').addEventListener('click', () => openModal('modal-goal'));
   document.getElementById('btn-add-debt').addEventListener('click', () => openModal('modal-debt'));
   document.getElementById('btn-add-recurring').addEventListener('click', () => openModal('modal-recurring'));
+  document.querySelectorAll('[data-stats-tab]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const tab = b.dataset.statsTab;
+      document.querySelectorAll('[data-stats-tab]').forEach((x) => x.classList.toggle('active', x === b));
+      const catPanel = document.getElementById('panel-chart-category');
+      const trendPanel = document.getElementById('panel-chart-trend');
+      const weekPanel = document.getElementById('panel-stats-weekly');
+      if (catPanel) catPanel.style.display = tab === 'weekly' ? 'none' : 'block';
+      if (trendPanel) trendPanel.style.display = tab === 'all' ? 'block' : 'none';
+      if (weekPanel) weekPanel.style.display = tab === 'weekly' ? 'block' : 'none';
+      if (tab === 'weekly') renderWeeklyStats();
+    });
+  });
+
+  document.querySelectorAll('[data-goal-tab]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.goalTab = b.dataset.goalTab;
+      renderGoals();
+    });
+  });
+  document.querySelectorAll('[data-debt-tab]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.debtTab = b.dataset.debtTab;
+      renderDebts();
+    });
+  });
+
+  const curSub = document.getElementById('settings-currency-sub');
+  if (curSub) curSub.textContent = (CURRENCY_META[state.currency] || CURRENCY_META.INR).label;
+  document.getElementById('btn-settings-currency')?.addEventListener('click', () => {
+    const list = document.getElementById('currency-picker-list');
+    if (list) {
+      list.innerHTML = Object.entries(CURRENCY_META).map(([code, meta]) => `
+        <button type="button" class="settings-row cat-pick-row${state.currency === code ? ' active' : ''}" data-pick-curr="${code}">
+          <span class="settings-row-title">${escapeHtml(meta.label)}</span>
+          ${state.currency === code ? '<span class="cat-pick-check">✓</span>' : '<span class="settings-chevron">›</span>'}
+        </button>
+      `).join('');
+      list.querySelectorAll('[data-pick-curr]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.currency = btn.dataset.pickCurr;
+          localStorage.setItem('mm_currency', state.currency);
+          if (curSub) curSub.textContent = CURRENCY_META[state.currency].label;
+          closeModal('modal-currency');
+          renderAllViews();
+          showToast('✓', `Currency set to ${state.currency}`);
+        });
+      });
+    }
+    openModal('modal-currency');
+  });
+
+  const passSub = document.getElementById('settings-passcode-sub');
+  const syncPassSub = () => {
+    if (passSub) passSub.textContent = localStorage.getItem('mm_passcode') ? 'Enabled' : 'Off';
+  };
+  syncPassSub();
+  document.getElementById('btn-settings-passcode')?.addEventListener('click', () => {
+    const inp = document.getElementById('set-passcode-input');
+    if (inp) inp.value = '';
+    openModal('modal-set-passcode');
+  });
+  document.getElementById('btn-save-passcode')?.addEventListener('click', () => {
+    const val = (document.getElementById('set-passcode-input')?.value || '').trim();
+    if (val && !/^\d{4}$/.test(val)) {
+      showToast('!', 'Enter a 4-digit PIN or leave blank to disable');
+      return;
+    }
+    if (val) {
+      localStorage.setItem('mm_passcode', val);
+      showToast('✓', 'Passcode lock enabled');
+    } else {
+      localStorage.removeItem('mm_passcode');
+      showToast('✓', 'Passcode lock disabled');
+    }
+    syncPassSub();
+    closeModal('modal-set-passcode');
+  });
+  if (localStorage.getItem('mm_passcode')) {
+    openModal('passcode-lock-overlay');
+  }
+  document.getElementById('btn-unlock-passcode')?.addEventListener('click', () => {
+    const val = (document.getElementById('unlock-passcode-input')?.value || '').trim();
+    if (val === localStorage.getItem('mm_passcode')) {
+      document.getElementById('unlock-passcode-input').value = '';
+      closeModal('passcode-lock-overlay');
+    } else {
+      showToast('!', 'Incorrect PIN');
+    }
+  });
+
   document.getElementById('btn-manage-tpl').addEventListener('click', () => openTemplateModal());
   document.getElementById('btn-open-new-preset')?.addEventListener('click', () => openTemplateModal());
 
@@ -1119,6 +1374,7 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('cat-color').value = (cat && cat.color) || '#059669';
     populateCatParentSelect(catType, cat ? cat.id : null);
     document.getElementById('cat-parent').value = cat ? (cat.parent_id || '') : (parentId || '');
+    renderIconGrid('cat-icon-grid', 'cat-icon', (cat && cat.icon) || 'tag');
     openModal('modal-category');
   };
 
@@ -1206,7 +1462,7 @@ window.addEventListener('DOMContentLoaded', () => {
       return `
         <button type="button" class="settings-row cat-pick-row${c.isSub ? ' sub' : ''}${isSelected ? ' active' : ''}" data-pick-cat="${escapeHtml(c.name)}">
           <div style="display:flex; align-items:center; gap:10px;">
-            <span class="cat-dot" style="background:${escapeHtml(c.color || '#059669')};"></span>
+            ${renderIconBadge(c.icon || 'tag', c.color || '#059669', 26)}
             <span class="settings-row-title">${escapeHtml(c.name)}</span>
           </div>
           ${isSelected ? '<span class="cat-pick-check">✓</span>' : '<span class="settings-chevron">›</span>'}
@@ -1259,15 +1515,16 @@ window.addEventListener('DOMContentLoaded', () => {
     const name = document.getElementById('cat-name').value.trim();
     const type = document.getElementById('cat-type').value;
     const color = document.getElementById('cat-color').value || '#059669';
+    const icon = document.getElementById('cat-icon')?.value || 'tag';
     const parentVal = document.getElementById('cat-parent')?.value;
     const parent_id = parentVal ? Number(parentVal) : null;
     if (!name) return;
     try {
       if (state.editingCategoryId) {
-        await api.updateCategory(state.editingCategoryId, { name, color, parent_id });
+        await api.updateCategory(state.editingCategoryId, { name, color, icon, parent_id });
         showToast('✓', 'Category updated');
       } else {
-        await api.createCategory({ name, type, color, parent_id });
+        await api.createCategory({ name, type, color, icon, parent_id });
         showToast('✓', parent_id ? 'Subcategory created' : 'Category created');
       }
       state.editingCategoryId = null;

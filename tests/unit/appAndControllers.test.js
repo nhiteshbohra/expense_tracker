@@ -314,4 +314,27 @@ describe('HTTP API via createApp() on ephemeral port 0', () => {
     assert.ok(janSummary.json.totalIncome >= 3000);
     assert.ok(janSummary.json.totalExpense > 0);
   });
+
+  it('supports wallet adjustBalance, archived flag, and transaction notes/transfer fee', async () => {
+    const w = await request(baseUrl, 'POST', '/api/wallets', { body: { name: 'AdjustTest', initial_balance: 100, icon: 'landmark' } });
+    assert.equal(w.status, 201);
+    const adj = await request(baseUrl, 'POST', `/api/wallets/${w.json.id}/adjust`, { body: { target_balance: 250 } });
+    assert.equal(adj.status, 200);
+    assert.equal(adj.json.wallet.current_balance, 250);
+
+    const tr = await request(baseUrl, 'POST', '/api/transactions', {
+      body: { type: 'Transfer', amount: 50, fee: 5, wallet: 'AdjustTest', transfer_wallet: 'Cash', memo: 'ATM', notes: 'Bank fee test' }
+    });
+    assert.equal(tr.status, 201);
+    assert.equal(tr.json.fee, 5);
+    assert.equal(tr.json.notes, 'Bank fee test');
+
+    const walletsAfter = await request(baseUrl, 'GET', '/api/wallets');
+    const updatedW = walletsAfter.json.find((x) => x.id === w.json.id);
+    assert.equal(updatedW.current_balance, 195);
+
+    const arch = await request(baseUrl, 'PUT', `/api/wallets/${w.json.id}`, { body: { archived: 1 } });
+    assert.equal(arch.status, 200);
+    assert.equal(arch.json.archived, 1);
+  });
 });

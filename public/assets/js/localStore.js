@@ -77,7 +77,7 @@ function computeWallets(db) {
       const p = toPaise(t.amount);
       if (t.wallet === w.name && t.type === 'Income') incP += p;
       if (t.wallet === w.name && t.type === 'Expense') expP += p;
-      if (t.wallet === w.name && t.type === 'Transfer') xOutP += p;
+      if (t.wallet === w.name && t.type === 'Transfer') xOutP += p + toPaise(t.fee || 0);
       if (t.transfer_wallet === w.name && t.type === 'Transfer') xInP += p;
     }
     const balP = toPaise(w.initial_balance) + incP - expP - xOutP + xInP;
@@ -165,10 +165,47 @@ export const localStore = {
   getWallets: () => computeWallets(load()),
   createWallet: (payload) => {
     const db = load();
-    const w = { id: ++db.nextId, initial_balance: 0, exclude_from_total: 0, ...payload };
+    const w = { id: ++db.nextId, initial_balance: 0, exclude_from_total: 0, archived: 0, icon: 'wallet', ...payload };
     db.wallets.push(w);
     save(db);
     return w;
+  },
+  updateWallet: (id, payload) => {
+    const db = load();
+    const idx = db.wallets.findIndex((w) => w.id === Number(id));
+    if (idx === -1) throw new Error('Wallet not found');
+    const oldName = db.wallets[idx].name;
+    db.wallets[idx] = { ...db.wallets[idx], ...payload, id: Number(id) };
+    if (payload.name && payload.name !== oldName) {
+      db.transactions.forEach((t) => {
+        if (t.wallet === oldName) t.wallet = payload.name;
+        if (t.transfer_wallet === oldName) t.transfer_wallet = payload.name;
+      });
+    }
+    save(db);
+    return computeWallets(db).find((w) => w.id === Number(id));
+  },
+  adjustWalletBalance: (id, targetBalance) => {
+    const db = load();
+    const w = computeWallets(db).find((item) => item.id === Number(id));
+    if (!w) throw new Error('Wallet not found');
+    const diff = Math.round((Number(targetBalance) - Number(w.current_balance || 0)) * 100) / 100;
+    let adjustment = null;
+    if (Math.abs(diff) >= 0.01) {
+      adjustment = {
+        id: ++db.nextId,
+        date: new Date().toISOString(),
+        type: diff > 0 ? 'Income' : 'Expense',
+        category: 'Miscellaneous',
+        amount: Math.abs(diff),
+        currency: 'INR',
+        memo: 'Balance Adjustment',
+        wallet: w.name
+      };
+      db.transactions.unshift(adjustment);
+      save(db);
+    }
+    return { wallet: computeWallets(load()).find((item) => item.id === Number(id)), adjustment };
   },
   deleteWallet: (id) => {
     const db = load();
