@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **base.apk UI & Feature Parity Suite (Items A–G):** Category & Wallet icon gallery (`ICON_GALLERY`), Transaction Entry extras (Wallet Picker sheet, Transfer Fee, Notes, Receipt Photo attachment, Recurring toggle), Transaction Details sheet (`#modal-txn-detail` with Edit/Duplicate/Delete), Wallet Detail + Adjust Balance (`POST /api/wallets/:id/adjust`) + Archive/Restore Wallet, Daily Budget allowance + drill-down, Ongoing/Reached Goal tabs, All/Borrowed/Lent Debt tabs, Weekly Statistics breakdown tab, Passcode PIN lock, and Multi-Currency formatting.
 
 ### Changed
+- Placed `SYNC & DEVICES` (`This Device` and `Paired Devices`) at the top of `Settings & Sync` (`#view-devices`) so paired devices are immediately visible without scrolling in the Web UI, and bumped `sw.js` cache to `mm-cache-v4`.
+- Removed the `Photo` file-upload row (`#txn-receipt-input`) from the transaction entry modal (`#modal-txn`).
+- Removed the `Keypad` toggle button from `#modal-txn` and auto-focused `#calc-input` (`inputmode="decimal"`) on modal open so Android launches the native phone keyboard directly.
+- Removed routine in-app success toast notifications on every save/edit/delete/toggle/quick-log action in `modals.js` and `app.js` (keeping error/warning and explicit sync/backup/import notifications).
 - Changed default server & discovery/sync port from `3000` to `18473` across `server.js`, pairing/sync services, `localStore.js`, `app.js`, and documentation to avoid conflicts with common dev servers.
 - Redesigned **Paired Devices** in Settings into clean expandable accordion rows showing only device name & pairing platform until tapped to reveal **Sync Now**, **Rename**, **Pause/Resume Sync**, **Disconnect / Revoke**, and **Remove**.
 - Removed the duplicate WebView `#app-launch-splash` and old Capacitor `splash.png` assets so Android cold-start shows a single Money Manager splash icon (`@mipmap/ic_launcher_round`) and opens straight into the app.

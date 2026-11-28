@@ -350,7 +350,6 @@ function renderWallets() {
     archList.querySelectorAll('.btn-unarchive-wallet').forEach((b) => b.addEventListener('click', async () => {
       try {
         await api.updateWallet(Number(b.dataset.id), { archived: 0 });
-        showToast('✓', 'Wallet restored');
         await loadAllData();
       } catch (err) { showToast('!', err.message); }
     }));
@@ -372,7 +371,6 @@ function openWalletDetailModal(walletId) {
     archBtn.onclick = async () => {
       try {
         await api.updateWallet(w.id, { archived: w.archived ? 0 : 1 });
-        showToast('✓', w.archived ? 'Wallet restored' : 'Wallet archived');
         closeModal('modal-wallet-detail');
         await loadAllData();
       } catch (err) { showToast('!', err.message); }
@@ -420,8 +418,10 @@ function renderQuickChips() {
           wallet: tpl.wallet,
           memo: tpl.memo || tpl.name
         });
-        const label = tpl.name;
-        showToast(res && res._queued ? '⏳' : '✓', res && res._queued ? `Queued ${label} for sync` : `Logged ${label} (${formatINR(tpl.amount)})`);
+        if (res && res._queued) {
+          const label = tpl.name;
+          showToast('⏳', `Queued ${label} for sync`);
+        }
         await loadAllData();
       } catch (err) {
         showToast('!', err.message);
@@ -513,7 +513,6 @@ function bindTxnRowActions(container) {
     btn.addEventListener('click', async () => {
       try {
         await api.deleteTransaction(Number(btn.dataset.id));
-        showToast('✓', 'Transaction deleted');
         await loadAllData();
       } catch (err) {
         showToast('!', err.message);
@@ -709,7 +708,6 @@ function renderBudgets() {
   container.querySelectorAll('.btn-del-budget').forEach((btn) => {
     btn.addEventListener('click', async () => {
       await api.deleteBudget(Number(btn.dataset.id));
-      showToast('✓', 'Budget deleted');
       await loadAllData();
     });
   });
@@ -757,7 +755,6 @@ function renderGoals() {
   container.querySelectorAll('.btn-del-goal').forEach((btn) => {
     btn.addEventListener('click', async () => {
       await api.deleteGoal(Number(btn.dataset.id));
-      showToast('✓', 'Goal deleted');
       await loadAllData();
     });
   });
@@ -807,7 +804,6 @@ function renderDebts() {
   container.querySelectorAll('.btn-del-debt').forEach((btn) => {
     btn.addEventListener('click', async () => {
       await api.deleteDebt(Number(btn.dataset.id));
-      showToast('✓', 'Debt record deleted');
       await loadAllData();
     });
   });
@@ -849,7 +845,6 @@ function renderRecurring() {
     btn.addEventListener('click', async () => {
       try {
         await api.executeRecurring(Number(btn.dataset.id));
-        showToast('✓', 'Recurring transaction logged');
         await loadAllData();
       } catch (err) {
         showToast('!', err.message);
@@ -860,14 +855,12 @@ function renderRecurring() {
     btn.addEventListener('click', async () => {
       const nextActive = btn.dataset.active !== '1';
       await api.toggleRecurring(Number(btn.dataset.id), nextActive);
-      showToast('✓', nextActive ? 'Recurring resumed' : 'Recurring paused');
       await loadAllData();
     });
   });
   container.querySelectorAll('.btn-del-rec').forEach((btn) => {
     btn.addEventListener('click', async () => {
       await api.deleteRecurring(Number(btn.dataset.id));
-      showToast('✓', 'Recurring deleted');
       await loadAllData();
     });
   });
@@ -918,7 +911,6 @@ function renderTags() {
   container.querySelectorAll('.btn-del-tag').forEach((btn) => {
     btn.addEventListener('click', async () => {
       await api.deleteTag(Number(btn.dataset.id));
-      showToast('✓', 'Tag deleted');
       await loadAllData();
     });
   });
@@ -1201,7 +1193,6 @@ window.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem('theme', val);
         updateSettingsLabels();
         renderCharts();
-        showToast('✓', `Theme set to ${val === 'dark' ? 'Dark' : 'Light'}`);
       }
     });
   });
@@ -1217,7 +1208,6 @@ window.addEventListener('DOMContentLoaded', () => {
         state.hideBalances = val === 'hide';
         renderWallets();
         updateSettingsLabels();
-        showToast('✓', state.hideBalances ? 'Balances hidden' : 'Balances visible');
       }
     });
   });
@@ -1235,7 +1225,6 @@ window.addEventListener('DOMContentLoaded', () => {
       onSelect: (val) => {
         localStorage.setItem('mm_startup_view', val);
         updateSettingsLabels();
-        showToast('✓', `Startup screen: ${VIEW_TITLES[val]}`);
       }
     });
   });
@@ -1253,9 +1242,6 @@ window.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btn-save-txn-top')?.addEventListener('click', () => {
     document.getElementById('btn-save-txn')?.click();
-  });
-  document.getElementById('btn-toggle-calc')?.addEventListener('click', () => {
-    document.getElementById('calc-pad')?.classList.toggle('collapsed');
   });
 
   document.getElementById('btn-sidebar-add').addEventListener('click', () => openTxnModal('Expense'));
@@ -1275,7 +1261,6 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     try {
       await api.adjustWalletBalance(state.activeWalletId, target);
-      showToast('✓', 'Wallet balance adjusted');
       closeModal('modal-adjust-balance');
       await loadAllData();
       openWalletDetailModal(state.activeWalletId);
@@ -1332,7 +1317,6 @@ window.addEventListener('DOMContentLoaded', () => {
           if (curSub) curSub.textContent = CURRENCY_META[state.currency].label;
           closeModal('modal-currency');
           renderAllViews();
-          showToast('✓', `Currency set to ${state.currency}`);
         });
       });
     }
@@ -1357,10 +1341,8 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     if (val) {
       localStorage.setItem('mm_passcode', val);
-      showToast('✓', 'Passcode lock enabled');
     } else {
       localStorage.removeItem('mm_passcode');
-      showToast('✓', 'Passcode lock disabled');
     }
     syncPassSub();
     closeModal('modal-set-passcode');
@@ -1409,7 +1391,6 @@ window.addEventListener('DOMContentLoaded', () => {
     list.querySelectorAll('.btn-preset-del').forEach((b) => b.addEventListener('click', async () => {
       try {
         await api.deleteTemplate(Number(b.dataset.id));
-        showToast('✓', 'Quick preset deleted');
         await loadAllData();
         renderManagePresets();
       } catch (err) {
@@ -1517,7 +1498,6 @@ window.addEventListener('DOMContentLoaded', () => {
     list.querySelectorAll('.btn-cat-del').forEach((b) => b.addEventListener('click', async () => {
       try {
         await api.deleteCategory(Number(b.dataset.id));
-        showToast('✓', 'Category deleted');
         await loadAllData();
         renderManageCategories(state.manageCatTab || 'Expense');
         if (document.getElementById('modal-pick-category')?.classList.contains('open')) {
@@ -1606,10 +1586,8 @@ window.addEventListener('DOMContentLoaded', () => {
     try {
       if (state.editingCategoryId) {
         await api.updateCategory(state.editingCategoryId, { name, color, icon, parent_id });
-        showToast('✓', 'Category updated');
       } else {
         await api.createCategory({ name, type, color, icon, parent_id });
-        showToast('✓', parent_id ? 'Subcategory created' : 'Category created');
       }
       state.editingCategoryId = null;
       document.getElementById('cat-name').value = '';
@@ -1627,7 +1605,6 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!name) return;
     try {
       await api.createTag(name, '#059669');
-      showToast('✓', 'Tag added');
       document.getElementById('tag-name').value = '';
       closeModal('modal-tag');
       await loadAllData();

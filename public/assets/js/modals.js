@@ -153,10 +153,6 @@ export function openTxnModal(type = 'Expense', existingTxn = null) {
   const recWrap = document.getElementById('field-txn-recurring');
   const recToggle = document.getElementById('txn-recurring-toggle');
   const recFreq = document.getElementById('txn-recurring-freq');
-  const preview = document.getElementById('txn-receipt-preview');
-  const clearBtn = document.getElementById('btn-clear-receipt');
-  const fileIn = document.getElementById('txn-receipt-input');
-  if (fileIn) fileIn.value = '';
   if (recWrap) recWrap.style.display = existingTxn ? 'none' : 'flex';
   if (recToggle) recToggle.checked = false;
   if (recFreq) recFreq.style.display = 'none';
@@ -185,13 +181,11 @@ export function openTxnModal(type = 'Expense', existingTxn = null) {
     const now = new Date();
     dtInput.value = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   }
-  if (preview && clearBtn) {
-    preview.src = state.txnReceiptImage || '';
-    preview.style.display = state.txnReceiptImage ? 'block' : 'none';
-    clearBtn.style.display = state.txnReceiptImage ? 'inline-flex' : 'none';
-  }
   syncTxnWalletUI();
   openModal('modal-txn');
+  if (!existingTxn) {
+    setTimeout(() => calcInput?.focus(), 60);
+  }
 }
 
 export function openTxnDetailModal(txn, onDataChanged) {
@@ -234,7 +228,6 @@ export function openTxnDetailModal(txn, onDataChanged) {
     try {
       await api.deleteTransaction(txn.id);
       closeModal('modal-txn-detail');
-      showToast('✓', 'Transaction deleted');
       if (onDataChanged) await onDataChanged();
     } catch (err) {
       showToast('!', err.message);
@@ -287,28 +280,6 @@ export function bindModalHandlers(onDataChanged) {
     const freq = document.getElementById('txn-recurring-freq');
     if (freq) freq.style.display = e.target.checked ? 'inline-block' : 'none';
   });
-  document.getElementById('txn-receipt-input')?.addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      state.txnReceiptImage = String(reader.result || '').slice(0, 500000);
-      const preview = document.getElementById('txn-receipt-preview');
-      const clearBtn = document.getElementById('btn-clear-receipt');
-      if (preview) { preview.src = state.txnReceiptImage; preview.style.display = 'block'; }
-      if (clearBtn) clearBtn.style.display = 'inline-flex';
-    };
-    reader.readAsDataURL(file);
-  });
-  document.getElementById('btn-clear-receipt')?.addEventListener('click', () => {
-    state.txnReceiptImage = null;
-    const fileIn = document.getElementById('txn-receipt-input');
-    const preview = document.getElementById('txn-receipt-preview');
-    const clearBtn = document.getElementById('btn-clear-receipt');
-    if (fileIn) fileIn.value = '';
-    if (preview) { preview.src = ''; preview.style.display = 'none'; }
-    if (clearBtn) clearBtn.style.display = 'none';
-  });
 
   document.getElementById('btn-save-txn').addEventListener('click', async () => {
     const amount = evaluateExpression(document.getElementById('calc-input').value);
@@ -349,7 +320,6 @@ export function bindModalHandlers(onDataChanged) {
 
       if (state.editingTxnId) {
         await api.updateTransaction(state.editingTxnId, payload);
-        showToast('✅', 'Transaction updated');
       } else {
         await api.createTransaction(payload);
         if (document.getElementById('txn-recurring-toggle')?.checked && type !== 'Transfer') {
@@ -364,7 +334,6 @@ export function bindModalHandlers(onDataChanged) {
             next_run_date: date.slice(0, 10)
           });
         }
-        showToast('✅', `Logged ${type}`);
       }
       closeModal('modal-txn');
       await onDataChanged();
@@ -384,7 +353,6 @@ export function bindModalHandlers(onDataChanged) {
     }
     try {
       await api.createWallet({ name, initial_balance, color, icon });
-      showToast('💳', 'Wallet created!');
       closeModal('modal-wallet');
       document.getElementById('wallet-name').value = '';
       document.getElementById('wallet-initial').value = '0';
@@ -403,7 +371,6 @@ export function bindModalHandlers(onDataChanged) {
     }
     try {
       await api.saveBudget({ category, monthly_limit });
-      showToast('🎯', 'Budget saved!');
       closeModal('modal-budget');
       await onDataChanged();
     } catch (err) {
@@ -423,7 +390,6 @@ export function bindModalHandlers(onDataChanged) {
     }
     try {
       await api.createGoal({ name, target_amount, saved_amount, target_date, image_url });
-      showToast('🏆', 'Goal created!');
       closeModal('modal-goal');
       await onDataChanged();
     } catch (err) {
@@ -439,7 +405,6 @@ export function bindModalHandlers(onDataChanged) {
     }
     try {
       await api.addGoalFunds(state.activeGoalId, amount);
-      showToast('🏆', 'Savings added!');
       closeModal('modal-goal-funds');
       await onDataChanged();
     } catch (err) {
@@ -459,7 +424,6 @@ export function bindModalHandlers(onDataChanged) {
     }
     try {
       await api.createDebt({ person, type, amount, due_date, note });
-      showToast('🤝', 'Debt record added!');
       closeModal('modal-debt');
       await onDataChanged();
     } catch (err) {
@@ -475,7 +439,6 @@ export function bindModalHandlers(onDataChanged) {
     }
     try {
       await api.payDebt(state.activeDebtId, amount);
-      showToast('🤝', 'Payment recorded!');
       closeModal('modal-debt-pay');
       await onDataChanged();
     } catch (err) {
@@ -497,7 +460,6 @@ export function bindModalHandlers(onDataChanged) {
     }
     try {
       await api.createRecurring({ name, type, category, amount, wallet, frequency, next_run_date });
-      showToast('🔄', 'Recurring schedule added!');
       closeModal('modal-recurring');
       await onDataChanged();
     } catch (err) {
@@ -519,10 +481,8 @@ export function bindModalHandlers(onDataChanged) {
     try {
       if (state.editingTemplateId) {
         await api.updateTemplate(state.editingTemplateId, { name, type, category, amount, wallet, memo });
-        showToast('✓', 'Quick preset updated!');
       } else {
         await api.createTemplate({ name, type, category, amount, wallet, memo });
-        showToast('⚡', 'Quick preset created!');
       }
       state.editingTemplateId = null;
       closeModal('modal-template');
@@ -537,7 +497,6 @@ export function bindModalHandlers(onDataChanged) {
     try {
       await api.deleteTemplate(state.editingTemplateId);
       state.editingTemplateId = null;
-      showToast('✓', 'Quick preset deleted');
       closeModal('modal-template');
       await onDataChanged();
     } catch (err) {
