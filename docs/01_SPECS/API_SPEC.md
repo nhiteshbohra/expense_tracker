@@ -53,3 +53,4 @@
 - `POST /api/wallets/:id/adjust` — Adjust wallet current balance to `target_balance` by logging an automatic balance adjustment transaction.
 - `PUT /api/wallets/:id` — Supports `name`, `color`, `icon`, `initial_balance`, `exclude_from_total`, and `archived`.
 - `POST/PUT /api/transactions` — Supports `notes`, `fee` (Transfer fee), and `receipt_image` (optional image data URL).
+- `POST /api/sync/client-ack` — Records client-initiated mobile sync completion (`device_id`, `pulled`, `pushed`) in `devices.last_sync_at` and `sync_sessions`.

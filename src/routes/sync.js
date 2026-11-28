@@ -31,6 +31,7 @@ function createSyncRoutes({ db, sseService }) {
   router.post('/sync/pull', ctrl.pullOperations);
   router.post('/sync/push', ctrl.pushOperations);
   router.post('/sync/peer/:deviceId', ctrl.triggerSyncWithPeer);
+  router.post('/sync/client-ack', ctrl.recordClientAck);
   router.get('/sync/sessions', ctrl.listSyncSessions);
 
   // Conflict Detection & Resolution

@@ -147,6 +147,26 @@ function createSyncController({ db, sseService }) {
     res.json({ ok: true, ...result });
   });
 
+  const recordClientAck = asyncHandler((req, res) => {
+    const { device_id, pulled = 0, pushed = 0 } = req.body || {};
+    if (!device_id) {
+      return res.status(400).json({ ok: false, error: 'device_id is required', code: 'VALIDATION_ERROR' });
+    }
+    const peer = db.prepare('SELECT * FROM devices WHERE device_id = ?').get(device_id);
+    if (!peer || peer.status !== 'Paired') {
+      return res.status(403).json({ ok: false, error: 'Device not paired', code: 'UNPAIRED_DEVICE' });
+    }
+    const now = new Date().toISOString();
+    const sessionId = require('../services/cryptoService').generateUuid();
+    db.prepare('UPDATE devices SET last_sync_at = ?, last_seen_at = ? WHERE device_id = ?').run(now, now, device_id);
+    db.prepare(`
+      INSERT INTO sync_sessions (session_id, peer_device_id, started_at, ended_at, pulled_count, pushed_count, conflicts_count, status)
+      VALUES (?, ?, ?, ?, ?, ?, 0, 'Success')
+    `).run(sessionId, device_id, now, now, Number(pulled) || 0, Number(pushed) || 0);
+    sseService.broadcast('sync_completed', { device_id, pulled, pushed });
+    res.json({ ok: true, synced_at: now });
+  });
+
   // ── Conflicts ─────────────────────────────────────────────────────────────
   const listConflicts = asyncHandler((req, res) => {
     res.json(operationLogService.listConflicts(db, req.query.status || 'Open'));
@@ -297,6 +317,7 @@ function createSyncController({ db, sseService }) {
     pullOperations,
     pushOperations,
     triggerSyncWithPeer,
+    recordClientAck,
     listConflicts,
     resolveConflict,
     listBackups,

@@ -305,38 +305,54 @@ export const api = {
     }),
 
   // Devices, Pairing, Sync, Conflicts & Backups
-  getCurrentDevice: () => withNativeFallback('getCurrentDevice', () => rawFetch('/api/devices/self')),
+  // On Capacitor APK (client), device identity, pairing & syncPeer always execute on localStore
+  // so the Phone never impersonates the Laptop or loops syncs to the Laptop itself.
+  getCurrentDevice: () =>
+    isCapacitorStandalone() ? Promise.resolve(localStore.getCurrentDevice()) : rawFetch('/api/devices/self'),
   renameCurrentDevice: (device_name) =>
-    withNativeFallback('renameCurrentDevice', (n) =>
-      rawFetch('/api/devices/self', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_name: n })
-      }), device_name),
-  listDevices: () => withNativeFallback('listDevices', () => rawFetch('/api/devices')),
+    isCapacitorStandalone()
+      ? Promise.resolve(localStore.renameCurrentDevice(device_name))
+      : rawFetch('/api/devices/self', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ device_name })
+        }),
+  listDevices: () =>
+    isCapacitorStandalone() ? Promise.resolve(localStore.listDevices()) : rawFetch('/api/devices'),
   renameDevice: (id, device_name) =>
-    withNativeFallback('renameDevice', (i, n) =>
-      rawFetch(`/api/devices/${i}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_name: n })
-      }), id, device_name),
-  deleteDevice: (id) => withNativeFallback('deleteDevice', (i) => rawFetch(`/api/devices/${i}`, { method: 'DELETE' }), id),
+    isCapacitorStandalone()
+      ? Promise.resolve(localStore.renameDevice(id, device_name))
+      : rawFetch(`/api/devices/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ device_name })
+        }),
+  deleteDevice: (id) =>
+    isCapacitorStandalone() ? localStore.deleteDevice(id) : rawFetch(`/api/devices/${id}`, { method: 'DELETE' }),
   createPairing: (payload = {}) =>
-    withNativeFallback('createPairing', (p) =>
-      rawFetch('/api/pairing/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(p)
-      }), payload),
+    isCapacitorStandalone()
+      ? Promise.resolve(localStore.createPairing(payload))
+      : rawFetch('/api/pairing/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        }),
   approvePairing: (sessionId) =>
-    withNativeFallback('approvePairing', (s) => rawFetch(`/api/pairing/${s}/approve`, { method: 'POST' }), sessionId),
+    isCapacitorStandalone()
+      ? Promise.resolve(localStore.approvePairing(sessionId))
+      : rawFetch(`/api/pairing/${sessionId}/approve`, { method: 'POST' }),
   rejectPairing: (sessionId) =>
-    withNativeFallback('rejectPairing', (s) => rawFetch(`/api/pairing/${s}/reject`, { method: 'POST' }), sessionId),
-  revokeDevice: (id) => withNativeFallback('revokeDevice', (i) => rawFetch(`/api/devices/${i}/revoke`, { method: 'POST' }), id),
-  pauseDevice: (id) => withNativeFallback('pauseDevice', (i) => rawFetch(`/api/devices/${i}/pause`, { method: 'POST' }), id),
-  resumeDevice: (id) => withNativeFallback('resumeDevice', (i) => rawFetch(`/api/devices/${i}/resume`, { method: 'POST' }), id),
-  syncPeer: (id) => withNativeFallback('syncPeer', (i) => rawFetch(`/api/sync/peer/${i}`, { method: 'POST' }), id),
+    isCapacitorStandalone()
+      ? Promise.resolve(localStore.rejectPairing(sessionId))
+      : rawFetch(`/api/pairing/${sessionId}/reject`, { method: 'POST' }),
+  revokeDevice: (id) =>
+    isCapacitorStandalone() ? localStore.revokeDevice(id) : rawFetch(`/api/devices/${id}/revoke`, { method: 'POST' }),
+  pauseDevice: (id) =>
+    isCapacitorStandalone() ? Promise.resolve(localStore.pauseDevice(id)) : rawFetch(`/api/devices/${id}/pause`, { method: 'POST' }),
+  resumeDevice: (id) =>
+    isCapacitorStandalone() ? Promise.resolve(localStore.resumeDevice(id)) : rawFetch(`/api/devices/${id}/resume`, { method: 'POST' }),
+  syncPeer: (id) =>
+    isCapacitorStandalone() ? localStore.syncPeer(id) : rawFetch(`/api/sync/peer/${id}`, { method: 'POST' }),
   listConflicts: () => withNativeFallback('listConflicts', () => rawFetch('/api/conflicts?status=Open')),
   resolveConflict: (id, payload) =>
     withNativeFallback('resolveConflict', (i, p) =>
@@ -367,7 +383,8 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ encrypted_data: e, passphrase: p })
       }), encrypted_data, passphrase),
-  getDiagnostics: () => withNativeFallback('getDiagnostics', () => rawFetch('/api/devices/diagnostics')),
+  getDiagnostics: () =>
+    isCapacitorStandalone() ? Promise.resolve(localStore.getDiagnostics()) : rawFetch('/api/devices/diagnostics'),
   discoverNearby: (onProgress) =>
     isCapacitorStandalone()
       ? localStore.discoverNearby(onProgress)
@@ -381,13 +398,15 @@ export const api = {
           body: JSON.stringify({ host, port })
         }),
   joinRemotePairing: (qr_payload, my_host, my_port) =>
-    withNativeFallback('joinRemotePairing', (q, h, p) =>
-      rawFetch('/api/pairing/join-remote', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ qr_payload: q, my_host: h, my_port: p })
-      }), qr_payload, my_host, my_port),
-  listSyncSessions: () => withNativeFallback('listSyncSessions', () => rawFetch('/api/sync/sessions')),
+    isCapacitorStandalone()
+      ? localStore.joinRemotePairing(qr_payload)
+      : rawFetch('/api/pairing/join-remote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ qr_payload, my_host, my_port })
+        }),
+  listSyncSessions: () =>
+    isCapacitorStandalone() ? Promise.resolve(localStore.listSyncSessions()) : rawFetch('/api/sync/sessions'),
   listTags: () => withNativeFallback('listTags', () => rawFetch('/api/tags')),
   createTag: (name, color) =>
     withNativeFallback('createTag', (n, c) =>

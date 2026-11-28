@@ -109,6 +109,9 @@ async function syncWithPeer(db, peerDeviceId) {
   const peer = db.prepare('SELECT * FROM devices WHERE device_id = ?').get(peerDeviceId);
   if (!peer) throw new AppError('Paired device not found', 404, 'NOT_FOUND');
   if (peer.status !== 'Paired') throw new AppError(`Cannot sync: device is ${peer.status}`, 403, 'DEVICE_NOT_ACTIVE');
+  if (peer.platform === 'Android' && (!peer.host || !peer.port)) {
+    throw new AppError('Mobile client initiates sync from the Phone app (tap Sync Now on Phone)', 400, 'MOBILE_CLIENT_INITIATED');
+  }
   if (!peer.host || !peer.port) throw new AppError('Peer address unknown — waiting for discovery', 400, 'PEER_UNREACHABLE');
 
   const sessionId = generateUuid();

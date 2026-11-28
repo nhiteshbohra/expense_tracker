@@ -439,7 +439,7 @@ export const localStore = {
     await probeHost('127.0.0.1', 3000);
     if (found.length > 0) return found;
 
-    const prefixes = ['192.168.1', '192.168.0', '192.168.29', '192.168.43', '10.0.0'];
+    const prefixes = ['192.168.1', '192.168.0', '192.168.29', '192.168.43', '10.0.0', '172.20.10', '192.168.2', '192.168.31', '192.168.137'];
     for (const prefix of prefixes) {
       for (let start = 1; start <= 254; start += 25) {
         const batch = [];
@@ -500,10 +500,19 @@ export const localStore = {
     save(db);
     return { ok: true };
   },
-  deleteDevice: (id) => {
+  deleteDevice: async (id) => {
     const db = load();
+    const target = (db.devices || []).find((d) => d.device_id === id);
     db.devices = (db.devices || []).filter((d) => d.device_id !== id);
     save(db);
+    if (target && target.host && target.port) {
+      const targetUrl = `http://${target.host}:${target.port}`;
+      if (localStorage.getItem('mm_server_url') === targetUrl) {
+        localStorage.removeItem('mm_server_url');
+      }
+      const self = localStore.getCurrentDevice();
+      fetch(`${targetUrl}/api/devices/${encodeURIComponent(self.device_id)}/revoke`, { method: 'POST' }).catch(() => {});
+    }
     return { ok: true };
   },
   pauseDevice: (id) => {
@@ -518,10 +527,19 @@ export const localStore = {
     save(db);
     return { ok: true };
   },
-  revokeDevice: (id) => {
+  revokeDevice: async (id) => {
     const db = load();
+    const target = (db.devices || []).find((d) => d.device_id === id);
     db.devices = (db.devices || []).map((d) => (d.device_id === id ? { ...d, status: 'Revoked' } : d));
     save(db);
+    if (target && target.host && target.port) {
+      const targetUrl = `http://${target.host}:${target.port}`;
+      if (localStorage.getItem('mm_server_url') === targetUrl) {
+        localStorage.removeItem('mm_server_url');
+      }
+      const self = localStore.getCurrentDevice();
+      fetch(`${targetUrl}/api/devices/${encodeURIComponent(self.device_id)}/revoke`, { method: 'POST' }).catch(() => {});
+    }
     return { ok: true };
   },
   createPairing: () => {
@@ -587,8 +605,8 @@ export const localStore = {
         public_key: `apk-${self.device_id}`,
         fingerprint: self.fingerprint,
         ephemeral_public_key: ephPubHex,
-        host: '127.0.0.1',
-        port: 3000
+        host: null,
+        port: null
       })
     });
     const json = await res.json();
@@ -617,53 +635,121 @@ export const localStore = {
   syncPeer: async (id) => {
     const db = load();
     const peer = (db.devices || []).find((d) => d.device_id === id);
-    const baseUrl = (peer && peer.host && peer.port ? `http://${peer.host}:${peer.port}` : localStorage.getItem('mm_server_url') || '').replace(/\/+$/, '');
-    if (!baseUrl) throw new Error('Set PC Server URL or pair via QR first');
+    if (!peer) throw new Error('Paired device not found');
+    if (peer.status !== 'Paired') throw new Error(`Cannot sync: device is ${peer.status}`);
 
-    let pulled = 0;
-    let pushed = 0;
-    const remoteRes = await fetch(`${baseUrl}/api/transactions?limit=500`);
-    if (!remoteRes.ok) throw new Error(`Sync failed (${remoteRes.status})`);
-    const remoteData = await remoteRes.json();
-    const remoteTxns = remoteData.transactions || [];
-
-    const sig = (t) => `${String(t.date || '').slice(0, 16)}|${t.type}|${Number(t.amount).toFixed(2)}|${t.category || ''}|${t.wallet || ''}|${t.memo || ''}`;
-    const localSigs = new Set(db.transactions.map(sig));
-    const remoteSigs = new Set(remoteTxns.map(sig));
-
-    for (const rt of remoteTxns) {
-      if (!localSigs.has(sig(rt))) {
-        db.transactions.push({ ...rt, id: db.nextId++, _synced: true });
-        pulled += 1;
-      }
+    const candidates = [];
+    if (peer.host && peer.port) candidates.push({ host: peer.host, port: peer.port });
+    const savedUrl = localStorage.getItem('mm_server_url');
+    if (savedUrl) {
+      try {
+        const u = new URL(savedUrl);
+        candidates.push({ host: u.hostname, port: Number(u.port) || 3000 });
+      } catch {}
     }
-    for (const lt of db.transactions) {
-      if (!remoteSigs.has(sig(lt))) {
-        const pushRes = await fetch(`${baseUrl}/api/transactions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            date: lt.date,
-            type: lt.type,
-            category: lt.category,
-            amount: lt.amount,
-            wallet: lt.wallet,
-            transfer_wallet: lt.transfer_wallet || null,
-            memo: lt.memo || ''
-          })
-        });
-        if (pushRes.ok) pushed += 1;
+    candidates.push({ host: '127.0.0.1', port: 3000 });
+
+    let baseUrl = '';
+    for (const c of candidates) {
+      const url = `http://${c.host}:${c.port}`;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1500);
+      try {
+        const h = await fetch(`${url}/api/health`, { signal: ctrl.signal });
+        clearTimeout(timer);
+        if (h.ok) {
+          baseUrl = url;
+          peer.host = c.host;
+          peer.port = c.port;
+          localStorage.setItem('mm_server_url', url);
+          break;
+        }
+      } catch {
+        clearTimeout(timer);
       }
     }
 
     const now = new Date().toISOString();
-    db.devices = (db.devices || []).map((d) => (d.device_id === id ? { ...d, last_sync_at: now } : d));
-    db.syncSessions = [
-      { id: db.nextId++, status: 'Completed', pulled_count: pulled, pushed_count: pushed, conflicts_count: 0, started_at: now },
-      ...(db.syncSessions || [])
-    ];
-    save(db);
-    return { pulled, pushed, conflicts: 0 };
+    if (!baseUrl) {
+      db.syncSessions = [
+        { id: db.nextId++, status: 'Failed', pulled_count: 0, pushed_count: 0, conflicts_count: 0, started_at: now, error_message: 'Device unreachable — check Wi-Fi or USB' },
+        ...(db.syncSessions || [])
+      ];
+      save(db);
+      throw new Error('Device unreachable — check Wi-Fi or USB');
+    }
+
+    let pulled = 0;
+    let pushed = 0;
+    try {
+      const [remoteRes, walletsRes, catsRes] = await Promise.all([
+        fetch(`${baseUrl}/api/transactions?limit=2000`),
+        fetch(`${baseUrl}/api/wallets`),
+        fetch(`${baseUrl}/api/categories`)
+      ]);
+      if (!remoteRes.ok) throw new Error(`Sync failed (${remoteRes.status})`);
+      const remoteData = await remoteRes.json();
+      const remoteTxns = remoteData.transactions || [];
+      if (walletsRes.ok) db.wallets = await walletsRes.json();
+      if (catsRes.ok) db.categories = await catsRes.json();
+
+      const sig = (t) => `${String(t.date || '').slice(0, 16)}|${t.type}|${Number(t.amount).toFixed(2)}|${t.category || ''}|${t.wallet || ''}|${t.memo || ''}`;
+      const localSigs = new Set(db.transactions.map(sig));
+      const remoteSigs = new Set(remoteTxns.map(sig));
+
+      for (const rt of remoteTxns) {
+        if (!localSigs.has(sig(rt))) {
+          db.transactions.push({ ...rt, id: db.nextId++, _synced: true });
+          pulled += 1;
+        }
+      }
+      for (const lt of db.transactions) {
+        if (!remoteSigs.has(sig(lt))) {
+          const pushRes = await fetch(`${baseUrl}/api/transactions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              date: lt.date,
+              type: lt.type,
+              category: lt.category,
+              amount: lt.amount,
+              wallet: lt.wallet,
+              transfer_wallet: lt.transfer_wallet || null,
+              memo: lt.memo || '',
+              notes: lt.notes || '',
+              fee: lt.fee || 0
+            })
+          });
+          if (!pushRes.ok) {
+            const errJson = await pushRes.json().catch(() => ({}));
+            throw new Error(errJson.error || `Push failed (${pushRes.status})`);
+          }
+          pushed += 1;
+        }
+      }
+
+      const self = localStore.getCurrentDevice();
+      await fetch(`${baseUrl}/api/sync/client-ack`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id: self.device_id, pulled, pushed })
+      }).catch(() => {});
+
+      db.devices = (db.devices || []).map((d) => (d.device_id === id ? { ...d, host: peer.host, port: peer.port, last_sync_at: now } : d));
+      db.syncSessions = [
+        { id: db.nextId++, status: 'Completed', pulled_count: pulled, pushed_count: pushed, conflicts_count: 0, started_at: now },
+        ...(db.syncSessions || [])
+      ];
+      save(db);
+      return { pulled, pushed, conflicts: 0 };
+    } catch (err) {
+      db.syncSessions = [
+        { id: db.nextId++, status: 'Failed', pulled_count: pulled, pushed_count: pushed, conflicts_count: 0, started_at: now, error_message: err.message },
+        ...(db.syncSessions || [])
+      ];
+      save(db);
+      throw err;
+    }
   },
   listConflicts: () => load().conflicts || [],
   resolveConflict: (id) => {

@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - None.
 
 ### Fixed
+- Fixed Android APK device/pairing/sync routing in `api.js` so `isCapacitorStandalone()` always executes device identity, pairing, and `syncPeer` on `localStore` instead of proxying to the Laptop (`mm_server_url`) and self-looping syncs.
+- Fixed `localStore.joinRemotePairing` (`host: null, port: null`), `deleteDevice`/`revokeDevice` (`mm_server_url` cleanup + server revoke notification), `syncPeer` (automatic LAN/USB `127.0.0.1:3000` health fallback, wallet/category mirror, `client-ack`), and expanded `discoverNearby` subnet prefixes.
 - Scoped transaction type `.segment-btn` toggling to `#modal-txn` and filtered `#txn-category` strictly by active transaction type (`Expense` vs `Income`) so Income entries no longer default to Expense categories.
 
 ### Security
