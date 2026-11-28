@@ -1,4 +1,4 @@
-Hello. I'm going to go to the table, and I'm going to go to the table. name: Release Build (Windows, Linux, Android)
+name: Release Build (Windows, Linux, Android)
 
 on:
   push:
