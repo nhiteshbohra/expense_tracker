@@ -42,13 +42,13 @@ function formatOrdinalDay(day) {
 }
 
 const VIEW_TITLES = {
-  dashboard: 'Statistic',
-  transactions: 'Transactions',
+  dashboard: 'Overview',
+  transactions: 'Ledger',
   calendar: 'Calendar',
-  wallets: 'Wallet',
+  wallets: 'Wallets',
   'budgets-goals': 'Budgets & Goals',
   'debts-recurring': 'Debts & Recurring',
-  devices: 'Settings'
+  devices: 'Settings & Sync'
 };
 
 const SVG_ICONS = {
@@ -165,8 +165,7 @@ async function loadDevicesAndSyncView() {
       const lanIps = Array.isArray(self.lan_ips) ? self.lan_ips.filter(Boolean) : [];
       const portStr = self.port ? `:${self.port}` : '';
       const addrLabel = lanIps.length > 0 ? ` · ${lanIps.map((ip) => `${ip}${portStr}`).join(', ')}` : '';
-      selfCard.className = 'settings-list';
-      selfCard.style.marginBottom = '0';
+      selfCard.className = 'settings-list compact-list';
       selfCard.innerHTML = `
         <div class="settings-row" style="cursor:default;">
           <div style="display:flex; align-items:center; gap:10px; min-width:0;">
@@ -188,8 +187,7 @@ async function loadDevicesAndSyncView() {
 
     const devList = document.getElementById('paired-devices-list');
     if (devList) {
-      devList.className = 'settings-list';
-      devList.style.marginBottom = '0';
+      devList.className = 'settings-list compact-list';
       devList.innerHTML = devices.length === 0
         ? '<div class="settings-row" style="cursor:default;"><span class="settings-row-sub">No paired devices yet. Tap Find Nearby Devices to discover devices on your Wi-Fi.</span></div>'
         : devices.map((d) => `
@@ -619,7 +617,7 @@ function renderTxnRow(t, allowBulk = false, readOnly = false) {
 
 function renderTransactionList(txns, grouped = false, allowBulk = false, readOnly = false) {
   if (!txns || txns.length === 0) {
-    return '<div style="text-align:center; padding:32px 16px; color:var(--text-dim); font-size:13.5px;"><strong>No Record</strong><br/>Tap the + button to add your first record.</div>';
+    return '<div class="empty-state-compact"><strong>No entries found</strong><span>Use "+ New Entry" or quick presets above to record activity.</span></div>';
   }
   if (!grouped) {
     return txns.map((t) => renderTxnRow(t, allowBulk, readOnly)).join('');
@@ -824,7 +822,7 @@ function renderCalendar() {
     }
   }
 
-  const compactThreshold = window.innerWidth <= 640 ? 10000 : 100000;
+  const compactThreshold = window.innerWidth <= 640 ? 1000 : 100000;
   const cells = [];
 
   // Leading previous-month days to complete row 1
@@ -934,7 +932,7 @@ function renderWeeklyStats() {
 function renderBudgets() {
   const container = document.getElementById('budgets-container');
   if (state.budgets.length === 0) {
-    container.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No budgets set yet.</span>';
+    container.innerHTML = '<div class="empty-state-compact"><strong>No monthly budgets yet</strong><span>Tap "+ Set Budget" to cap spending per category.</span></div>';
     return;
   }
   const now = new Date();
@@ -945,24 +943,25 @@ function renderBudgets() {
       const statusClass = b.percentage > 100 ? 'danger' : b.percentage > 80 ? 'warning' : '';
       const remaining = Math.max(0, Number(b.monthly_limit || 0) - Number(b.spent || 0));
       const dailyAllowance = remaining / daysLeft;
+      const pctColor = b.percentage > 100 ? 'var(--expense)' : 'var(--text-muted)';
+      const dailyText = b.spent > b.monthly_limit
+        ? `Over by ${formatINR(b.spent - b.monthly_limit)}`
+        : `${formatINR(dailyAllowance)}/day left (${daysLeft}d)`;
       return `
-        <div class="budget-card" data-budget-cat="${escapeHtml(b.category)}" style="cursor:pointer;">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:14.5px; font-weight:700;">${escapeHtml(b.category)}</span>
-            <div style="display:flex; align-items:center; gap:6px;">
-              <span class="tabular" style="font-size:12px; font-weight:700; color:${b.percentage > 100 ? 'var(--expense)' : 'var(--text-muted)'};">${b.percentage}%</span>
+        <div class="budget-card" data-budget-cat="${escapeHtml(b.category)}">
+          <div class="budget-card-head">
+            <span class="budget-card-title">${escapeHtml(b.category)}</span>
+            <div class="budget-card-right">
+              <span class="tabular" style="color:${pctColor};">${b.percentage}%</span>
               <button class="btn-icon-sm btn-del-budget" data-id="${b.id}" title="Delete Budget">${SVG_ICONS.Trash}</button>
             </div>
           </div>
           <div class="progress-bar-bg">
             <div class="progress-bar-fill ${statusClass}" style="width:${Math.min(100, b.percentage)}%;"></div>
           </div>
-          <div class="tabular" style="display:flex; justify-content:space-between; font-size:12px; color:var(--text-dim);">
-            <span>Spent: ${formatINR(b.spent)}</span>
-            <span>Limit: ${formatINR(b.monthly_limit)}</span>
-          </div>
-          <div class="tabular" style="font-size:11.5px; color:var(--text-dim); margin-top:2px;">
-            ${b.spent > b.monthly_limit ? `Over by ${formatINR(b.spent - b.monthly_limit)}` : `${formatINR(dailyAllowance)}/day left (${daysLeft}d)`}
+          <div class="budget-card-meta tabular">
+            <span>Spent ${formatINR(b.spent)} / ${formatINR(b.monthly_limit)}</span>
+            <span>${dailyText}</span>
           </div>
         </div>
       `;
@@ -1101,31 +1100,31 @@ function renderDebts() {
 function renderRecurring() {
   const container = document.getElementById('recurring-container');
   if (state.recurring.length === 0) {
-    container.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No recurring bills scheduled.</span>';
+    container.innerHTML = '<div class="empty-state-compact"><strong>No recurring schedules</strong><span>Automate monthly rent, subscriptions, or salary entries.</span></div>';
     return;
   }
   container.innerHTML = state.recurring
     .map((r) => `
-      <div class="txn-item">
-        <div class="txn-left">
-          <div class="txn-icon ${escapeHtml(r.type)}">${SVG_ICONS.Recurring}</div>
-          <div class="txn-info">
-            <div class="txn-memo">${escapeHtml(r.name)}${r.auto_post ? ' <span class="txn-badge">Auto</span>' : ''}</div>
-            <div class="txn-meta">
-              <span class="txn-badge">${escapeHtml(r.frequency)}</span>
-              <span>Next: ${escapeHtml(r.next_run_date)}</span>
-              <span>${escapeHtml(r.wallet)}</span>
+      <div class="rec-item">
+        <div class="rec-top-row">
+          <div class="txn-left">
+            <div class="txn-icon ${escapeHtml(r.type)}">${SVG_ICONS.Recurring}</div>
+            <div class="txn-info">
+              <div class="txn-memo">${escapeHtml(r.name)}${r.auto_post ? ' <span class="txn-badge">Auto</span>' : ''}</div>
+              <div class="txn-meta">
+                <span class="txn-badge">${escapeHtml(r.frequency)}</span>
+                <span>Next: ${escapeHtml(r.next_run_date)}</span>
+                <span>${escapeHtml(r.wallet)}</span>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="txn-right">
           <div class="txn-amount ${escapeHtml(r.type)}">${r.type === 'Expense' ? '-' : '+'}${formatINR(r.amount)}</div>
-          <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
-            <button class="btn btn-secondary btn-sm btn-autopost-rec" data-id="${r.id}" data-active="${r.active ? 1 : 0}" data-auto="${r.auto_post ? 1 : 0}">${r.auto_post ? 'Auto: On' : 'Auto: Off'}</button>
-            <button class="btn btn-secondary btn-sm btn-toggle-rec" data-id="${r.id}" data-active="${r.active ? 1 : 0}">${r.active ? 'Pause' : 'Resume'}</button>
-            <button class="btn btn-primary btn-sm btn-exec-rec" data-id="${r.id}">Execute</button>
-            <button class="btn-icon-sm btn-del-rec" data-id="${r.id}" title="Delete">${SVG_ICONS.Trash}</button>
-          </div>
+        </div>
+        <div class="rec-actions">
+          <button class="btn btn-secondary btn-sm btn-autopost-rec" data-id="${r.id}" data-active="${r.active ? 1 : 0}" data-auto="${r.auto_post ? 1 : 0}">${r.auto_post ? 'Auto: On' : 'Auto: Off'}</button>
+          <button class="btn btn-secondary btn-sm btn-toggle-rec" data-id="${r.id}" data-active="${r.active ? 1 : 0}">${r.active ? 'Pause' : 'Resume'}</button>
+          <button class="btn btn-primary btn-sm btn-exec-rec" data-id="${r.id}">Execute</button>
+          <button class="btn-icon-sm btn-del-rec" data-id="${r.id}" title="Delete">${SVG_ICONS.Trash}</button>
         </div>
       </div>
     `)
@@ -1689,7 +1688,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const startSub = document.getElementById('settings-startup-sub');
     if (startSub) {
       const savedStart = localStorage.getItem('mm_startup_view') || 'dashboard';
-      startSub.textContent = VIEW_TITLES[savedStart] || 'Statistic';
+      startSub.textContent = VIEW_TITLES[savedStart] || 'Overview';
     }
   };
   updateSettingsLabels();
@@ -1740,10 +1739,10 @@ window.addEventListener('DOMContentLoaded', () => {
       title: 'Startup Screen',
       selected: cur,
       options: [
-        { value: 'dashboard', label: 'Statistic' },
-        { value: 'transactions', label: 'Transactions' },
+        { value: 'dashboard', label: 'Overview' },
+        { value: 'transactions', label: 'Ledger' },
         { value: 'calendar', label: 'Calendar' },
-        { value: 'wallets', label: 'Wallet' }
+        { value: 'wallets', label: 'Wallets' }
       ],
       onSelect: (val) => {
         localStorage.setItem('mm_startup_view', val);
@@ -2215,7 +2214,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let updateInProgress = false;
   let lastUpdateInfo = null;
-  const APP_FALLBACK_VERSION = '1.2.7';
+  const APP_FALLBACK_VERSION = '1.2.8';
 
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');

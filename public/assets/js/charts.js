@@ -6,7 +6,7 @@ let categoryChartInstance = null;
 let trendChartInstance = null;
 let netWorthChartInstance = null;
 
-const CHART_FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+const CHART_FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
 const CAT_COLORS = {
   Food: '#f59e0b',

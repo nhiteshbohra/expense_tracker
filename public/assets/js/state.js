@@ -106,10 +106,10 @@ export function formatCompactCurrency(amount, compactThreshold = 100000) {
   if (num >= 10000000 && state.currency === 'INR') {
     return `${meta.symbol}${(num / 10000000).toFixed(1).replace(/\.0$/, '')}Cr`;
   }
-  if (num >= compactThreshold && state.currency === 'INR') {
+  if (num >= 100000 && state.currency === 'INR') {
     return `${meta.symbol}${(num / 100000).toFixed(1).replace(/\.0$/, '')}L`;
   }
-  if (num >= compactThreshold) {
+  if (num >= compactThreshold && num >= 1000) {
     return `${meta.symbol}${(num / 1000).toFixed(1).replace(/\.0$/, '')}k`;
   }
   return meta.symbol + Math.round(num).toLocaleString(meta.locale);

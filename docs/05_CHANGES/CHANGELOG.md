@@ -5,6 +5,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.8] - 2026-11-29
+### Changed
+- **Full Desktop Linux & Mobile Phone UI Redesign**:
+  - Expanded Desktop workspace container (`1380px`) and compacted sidebar (`224px`) and topbar (`48px`), eliminating large outer gutters and redundant card wrappers while keeping crisp contrast tokens across Dark & Light themes.
+  - Redesigned **Overview**: paired unified Net Balance / Income / Expenses KPI strip + insights bar alongside a compact 2×2 **Accounts & Wallets** panel on Desktop (and horizontal single-row swipe ribbon on Mobile), aligned `#stats-mode-tabs` onto a single crisp 4-tab row, and brought charts cleanly above the fold.
+  - Redesigned **Ledger**: merged month switcher and summary strip onto one top bar, streamlined inline **Quick Log** presets bar, added explicit `From` / `To` labeled date inputs with uniform `34px` filter controls, and optimized mobile row padding.
+  - Redesigned **Calendar**: implemented a Desktop **Master-Detail Split** (`.cal-workspace`) docking the Selected Day Inspector sticky alongside the 7×6 calendar grid (`0px` vertical scroll on 1280×820), and fixed `formatCompactCurrency` thresholds in `state.js` so mobile cells show crisp `+₹48k` / `-₹2.5k` values instead of `-₹0L` while fitting the selected day card on screen.
+  - Redesigned **Wallets, Budgets & Goals, Debts & Recurring, Settings & Sync, and `#modal-txn`**: removed Desktop-redundant shortcut cards on Wallets (replacing stale `"QR pair"` text with `"Wi-Fi pair"` on mobile), converted Budgets & Goals and Debts & Recurring into balanced 2-column Desktop grids (removing the 65% bottom empty space on Debts & Recurring), restructured Settings into a 2-column Desktop control bento (`1975px` -> `1086px`), converted `#modal-txn` into a 2-column Desktop layout with custom pill switch toggles and single context-appropriate Save button per platform, and unified all screen names (`Overview`, `Ledger`, `Calendar`, `Wallets`, `Budgets & Goals`, `Debts & Recurring`, `Settings & Sync`).
+
 ## [1.2.7] - 2026-11-29
 ### Fixed
 - **Android In-Place Upgrade & Persistent Release Signing**:
