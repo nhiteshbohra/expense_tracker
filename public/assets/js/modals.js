@@ -26,11 +26,11 @@ export function closeModal(id) {
   }
   const idx = modalStack.indexOf(id);
   if (idx !== -1) modalStack.splice(idx, 1);
-  if (id === 'modal-join-pairing' && typeof window.__stopQrScanner === 'function') {
-    window.__stopQrScanner();
-  }
   if (id === 'modal-outgoing-pair' && typeof window.__onOutgoingModalClosed === 'function') {
     window.__onOutgoingModalClosed();
+  }
+  if (id === 'modal-incoming-pair' && typeof window.__onIncomingModalClosed === 'function') {
+    window.__onIncomingModalClosed();
   }
   if (modalStack.length === 0 && !document.querySelector('.modal-overlay.open')) {
     document.body.style.overflow = '';

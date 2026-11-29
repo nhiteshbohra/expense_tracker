@@ -1,29 +1,27 @@
 package com.ktwapps.expensetracker.local;
 
-import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
-import android.webkit.PermissionRequest;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
-import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.BridgeActivity;
-import com.getcapacitor.BridgeWebChromeClient;
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
@@ -32,6 +30,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -39,28 +39,45 @@ import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
-    private static final int REQ_CAMERA = 1001;
     private static final String DISCOVERY_SERVICE = "_expensetracker._tcp.local";
     private static final int DISCOVERY_UDP_PORT = 41234;
     private static final int DEFAULT_SYNC_PORT = 18473;
     private static final String MULTICAST_ADDR = "224.0.0.251";
 
-    private PermissionRequest pendingWebPermission;
     private volatile boolean udpResponderRunning = false;
     private DatagramSocket udpResponderSocket = null;
-    private final Set<String> seenPairSessions = java.util.Collections.synchronizedSet(new HashSet<>());
+    private volatile boolean httpServerRunning = false;
+    private ServerSocket httpServerSocket = null;
+    private volatile int activeHttpPort = DEFAULT_SYNC_PORT;
+    private volatile boolean jsHttpBridgeReady = false;
+    private final AtomicInteger httpReqCounter = new AtomicInteger(1);
+    private final ConcurrentHashMap<Integer, CompletableFuture<HttpResponse>> pendingHttpRequests = new ConcurrentHashMap<>();
+    private final ExecutorService httpWorkers = Executors.newCachedThreadPool();
+
     private volatile String localDeviceId = "android-phone";
     private volatile String localDeviceName = Build.MODEL != null ? Build.MODEL : "Android-Phone";
     private volatile String localFingerprint = "ANDROID";
+
+    private static final class HttpResponse {
+        final int status;
+        final String body;
+        HttpResponse(int status, String body) {
+            this.status = status;
+            this.body = body != null ? body : "{}";
+        }
+    }
 
     private List<String> getLocalIpv4Addresses() {
         List<String> ips = new ArrayList<>();
@@ -69,7 +86,7 @@ public class MainActivity extends BridgeActivity {
             while (ifaces != null && ifaces.hasMoreElements()) {
                 NetworkInterface iface = ifaces.nextElement();
                 if (iface.isLoopback() || !iface.isUp()) continue;
-                String name = iface.getName() != null ? iface.getName().toLowerCase() : "";
+                String name = iface.getName() != null ? iface.getName().toLowerCase(Locale.ROOT) : "";
                 if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun") || name.startsWith("dummy")) {
                     continue;
                 }
@@ -117,12 +134,209 @@ public class MainActivity extends BridgeActivity {
             obj.put("device_id", localDeviceId);
             obj.put("device_name", localDeviceName);
             obj.put("platform", "Android");
-            obj.put("port", 0);
-            obj.put("can_accept_http", false);
+            obj.put("port", activeHttpPort);
+            obj.put("can_accept_http", httpServerRunning);
             obj.put("fingerprint", localFingerprint);
             return obj.toString().getBytes(StandardCharsets.UTF_8);
         } catch (Exception e) {
             return new byte[0];
+        }
+    }
+
+    private void startEmbeddedHttpServer() {
+        if (httpServerRunning) return;
+        httpServerRunning = true;
+        new Thread(() -> {
+            ServerSocket bound = null;
+            for (int candidate = DEFAULT_SYNC_PORT; candidate <= DEFAULT_SYNC_PORT + 5; candidate++) {
+                try {
+                    ServerSocket s = new ServerSocket();
+                    s.setReuseAddress(true);
+                    s.bind(new InetSocketAddress(InetAddress.getByName("0.0.0.0"), candidate), 64);
+                    bound = s;
+                    activeHttpPort = candidate;
+                    break;
+                } catch (Exception ignored) {}
+            }
+            if (bound == null) {
+                httpServerRunning = false;
+                return;
+            }
+            httpServerSocket = bound;
+            while (httpServerRunning && !bound.isClosed()) {
+                try {
+                    Socket client = bound.accept();
+                    httpWorkers.submit(() -> handleHttpClient(client));
+                } catch (Exception ignored) {}
+            }
+        }, "RupeeTrack-HTTP-18473").start();
+    }
+
+    private int findHeaderEnd(byte[] buf, int len) {
+        for (int i = 0; i <= len - 4; i++) {
+            if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void writeHttpResponse(OutputStream out, int status, String jsonBody) throws Exception {
+        byte[] bodyBytes = (jsonBody != null ? jsonBody : "{}").getBytes(StandardCharsets.UTF_8);
+        String reason = status == 200 ? "OK"
+            : status == 201 ? "Created"
+            : status == 204 ? "No Content"
+            : status == 400 ? "Bad Request"
+            : status == 401 ? "Unauthorized"
+            : status == 403 ? "Forbidden"
+            : status == 404 ? "Not Found"
+            : status == 409 ? "Conflict"
+            : status == 410 ? "Gone"
+            : "Internal Server Error";
+        StringBuilder hdr = new StringBuilder();
+        hdr.append("HTTP/1.1 ").append(status).append(" ").append(reason).append("\r\n");
+        hdr.append("Content-Type: application/json; charset=utf-8\r\n");
+        hdr.append("Access-Control-Allow-Origin: *\r\n");
+        hdr.append("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n");
+        hdr.append("Access-Control-Allow-Headers: Content-Type, X-Device-Id, X-Timestamp, X-Nonce, X-Signature\r\n");
+        hdr.append("Content-Length: ").append(bodyBytes.length).append("\r\n");
+        hdr.append("Connection: close\r\n\r\n");
+        out.write(hdr.toString().getBytes(StandardCharsets.US_ASCII));
+        if (status != 204 && bodyBytes.length > 0) {
+            out.write(bodyBytes);
+        }
+        out.flush();
+    }
+
+    private void handleHttpClient(Socket client) {
+        try {
+            client.setSoTimeout(8000);
+            BufferedInputStream in = new BufferedInputStream(client.getInputStream());
+            OutputStream out = client.getOutputStream();
+
+            ByteArrayOutputStream raw = new ByteArrayOutputStream();
+            byte[] chunk = new byte[4096];
+            int headerEnd = -1;
+            int totalRead = 0;
+            while (headerEnd < 0 && totalRead < 65536) {
+                int r = in.read(chunk);
+                if (r < 0) break;
+                raw.write(chunk, 0, r);
+                totalRead += r;
+                headerEnd = findHeaderEnd(raw.toByteArray(), totalRead);
+            }
+            if (headerEnd < 0) {
+                writeHttpResponse(out, 400, "{\"ok\":false,\"error\":\"Malformed HTTP request\"}");
+                return;
+            }
+
+            byte[] allBytes = raw.toByteArray();
+            String headerBlock = new String(allBytes, 0, headerEnd, StandardCharsets.US_ASCII);
+            String[] lines = headerBlock.split("\r\n");
+            if (lines.length == 0) {
+                writeHttpResponse(out, 400, "{\"ok\":false,\"error\":\"Empty request\"}");
+                return;
+            }
+
+            String[] reqParts = lines[0].split(" ");
+            String method = reqParts.length > 0 ? reqParts[0].toUpperCase(Locale.ROOT) : "GET";
+            String rawPath = reqParts.length > 1 ? reqParts[1] : "/";
+            int queryIdx = rawPath.indexOf('?');
+            String pathOnly = queryIdx >= 0 ? rawPath.substring(0, queryIdx) : rawPath;
+            String remoteIp = client.getInetAddress() != null ? client.getInetAddress().getHostAddress() : "";
+
+            if ("OPTIONS".equals(method)) {
+                writeHttpResponse(out, 204, "");
+                return;
+            }
+
+            JSONObject headersJson = new JSONObject();
+            int contentLength = 0;
+            for (int i = 1; i < lines.length; i++) {
+                int colon = lines[i].indexOf(':');
+                if (colon > 0) {
+                    String k = lines[i].substring(0, colon).trim().toLowerCase(Locale.ROOT);
+                    String v = lines[i].substring(colon + 1).trim();
+                    headersJson.put(k, v);
+                    if ("content-length".equals(k)) {
+                        try { contentLength = Integer.parseInt(v); } catch (Exception ignored) {}
+                    }
+                }
+            }
+            headersJson.put("_remote_ip", remoteIp);
+
+            int bodyOffset = headerEnd + 4;
+            int bodyInBuf = Math.max(0, totalRead - bodyOffset);
+            ByteArrayOutputStream bodyStream = new ByteArrayOutputStream();
+            if (bodyInBuf > 0) {
+                bodyStream.write(allBytes, bodyOffset, Math.min(bodyInBuf, Math.max(contentLength, bodyInBuf)));
+            }
+            int remaining = contentLength - bodyStream.size();
+            while (remaining > 0) {
+                int r = in.read(chunk, 0, Math.min(chunk.length, remaining));
+                if (r < 0) break;
+                bodyStream.write(chunk, 0, r);
+                remaining -= r;
+            }
+            String bodyText = new String(bodyStream.toByteArray(), StandardCharsets.UTF_8);
+
+            // Fast native fallback before WebView JS bridge settles (or for quick port scans)
+            if (!jsHttpBridgeReady || ("GET".equals(method) && "/api/devices/self".equals(pathOnly))) {
+                if ("GET".equals(method) && "/api/devices/self".equals(pathOnly)) {
+                    JSONObject selfObj = new JSONObject();
+                    selfObj.put("device_id", localDeviceId);
+                    selfObj.put("device_name", localDeviceName);
+                    selfObj.put("platform", "Android");
+                    selfObj.put("fingerprint", localFingerprint);
+                    selfObj.put("port", activeHttpPort);
+                    selfObj.put("can_accept_http", true);
+                    JSONArray ips = new JSONArray();
+                    for (String ip : getLocalIpv4Addresses()) ips.put(ip);
+                    selfObj.put("lan_ips", ips);
+                    writeHttpResponse(out, 200, selfObj.toString());
+                    return;
+                }
+                if ("GET".equals(method) && "/api/health".equals(pathOnly)) {
+                    writeHttpResponse(out, 200, "{\"ok\":true,\"platform\":\"Android\",\"port\":" + activeHttpPort + "}");
+                    return;
+                }
+            }
+
+            if (this.bridge == null || this.bridge.getWebView() == null || !jsHttpBridgeReady) {
+                writeHttpResponse(out, 503, "{\"ok\":false,\"error\":\"RupeeTrack UI initializing — retry shortly\"}");
+                return;
+            }
+
+            int reqId = httpReqCounter.getAndIncrement();
+            CompletableFuture<HttpResponse> fut = new CompletableFuture<>();
+            pendingHttpRequests.put(reqId, fut);
+
+            JSONObject callArgs = new JSONObject();
+            callArgs.put("reqId", reqId);
+            callArgs.put("method", method);
+            callArgs.put("path", rawPath);
+            callArgs.put("headers", headersJson);
+            callArgs.put("body", bodyText);
+            final String quotedPayload = JSONObject.quote(callArgs.toString());
+
+            runOnUiThread(() -> {
+                if (this.bridge != null && this.bridge.getWebView() != null) {
+                    this.bridge.getWebView().evaluateJavascript(
+                        "if (window.__handleNativeHttpRequest) { window.__handleNativeHttpRequest(JSON.parse(" + quotedPayload + ")); }",
+                        null
+                    );
+                }
+            });
+
+            HttpResponse resp = fut.get(10, TimeUnit.SECONDS);
+            pendingHttpRequests.remove(reqId);
+            writeHttpResponse(out, resp.status, resp.body);
+        } catch (Exception e) {
+            try {
+                writeHttpResponse(client.getOutputStream(), 500, "{\"ok\":false,\"error\":\"Bridge timeout or error\"}");
+            } catch (Exception ignored) {}
+        } finally {
+            try { client.close(); } catch (Exception ignored) {}
         }
     }
 
@@ -156,18 +370,9 @@ public class MainActivity extends BridgeActivity {
                         if (!DISCOVERY_SERVICE.equals(msg.optString("service"))) continue;
                         String senderId = msg.optString("device_id", "");
                         if (senderId.isEmpty() || senderId.equals(localDeviceId)) continue;
-                        String msgType = msg.optString("type", "");
-                        if ("discover".equals(msgType)) {
+                        if ("discover".equals(msg.optString("type"))) {
                             byte[] reply = buildDiscoveryPacket("announce");
                             sock.send(new DatagramPacket(reply, reply.length, pkt.getAddress(), pkt.getPort()));
-                        } else if ("pair_request".equals(msgType)) {
-                            String sid = msg.optString("session_id", "");
-                            if (!sid.isEmpty() && seenPairSessions.add(sid)) {
-                                if (!msg.has("host") || msg.optString("host", "").isEmpty()) {
-                                    msg.put("host", pkt.getAddress().getHostAddress());
-                                }
-                                emitIncomingPairRequest(msg);
-                            }
                         }
                     } catch (SocketTimeoutException ignored) {
                         if (System.currentTimeMillis() - lastAnnounce >= 15000) {
@@ -193,8 +398,8 @@ public class MainActivity extends BridgeActivity {
             URL url = new URL("http://" + host + ":" + port + "/api/devices/self");
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
-            conn.setConnectTimeout(400);
-            conn.setReadTimeout(600);
+            conn.setConnectTimeout(450);
+            conn.setReadTimeout(700);
             if (conn.getResponseCode() != 200) return null;
             try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
                 StringBuilder sb = new StringBuilder();
@@ -236,13 +441,19 @@ public class MainActivity extends BridgeActivity {
         ));
     }
 
-    private void emitIncomingPairRequest(final JSONObject req) {
-        if (this.bridge == null || this.bridge.getWebView() == null) return;
-        final String quoted = JSONObject.quote(req.toString());
-        runOnUiThread(() -> bridge.getWebView().evaluateJavascript(
-            "if (window.__onIncomingPairRequest) window.__onIncomingPairRequest(JSON.parse(" + quoted + "));",
-            null
-        ));
+    private class HttpBridge {
+        @JavascriptInterface
+        public void setReady(boolean ready) {
+            jsHttpBridgeReady = ready;
+        }
+
+        @JavascriptInterface
+        public void respond(int reqId, int status, String jsonBody) {
+            CompletableFuture<HttpResponse> fut = pendingHttpRequests.remove(reqId);
+            if (fut != null) {
+                fut.complete(new HttpResponse(status, jsonBody));
+            }
+        }
     }
 
     private class DiscoveryBridge {
@@ -251,6 +462,11 @@ public class MainActivity extends BridgeActivity {
             if (deviceId != null && !deviceId.trim().isEmpty()) localDeviceId = deviceId.trim();
             if (deviceName != null && !deviceName.trim().isEmpty()) localDeviceName = deviceName.trim();
             if (fingerprint != null && !fingerprint.trim().isEmpty()) localFingerprint = fingerprint.trim();
+        }
+
+        @JavascriptInterface
+        public int getHttpPort() {
+            return httpServerRunning ? activeHttpPort : DEFAULT_SYNC_PORT;
         }
 
         @JavascriptInterface
@@ -298,12 +514,12 @@ public class MainActivity extends BridgeActivity {
                                     JSONObject msg = new JSONObject(text);
                                     if (!DISCOVERY_SERVICE.equals(msg.optString("service"))) continue;
                                     String id = msg.optString("device_id", "");
-                                    int p = msg.optInt("port", 0);
+                                    int p = msg.optInt("port", DEFAULT_SYNC_PORT);
                                     if (id.isEmpty() || id.equals(localDeviceId) || p <= 0) continue;
                                     String rHost = rpkt.getAddress().getHostAddress();
                                     JSONObject peer = new JSONObject();
                                     peer.put("device_id", id);
-                                    peer.put("device_name", msg.optString("device_name", "RupeeTrack Desktop"));
+                                    peer.put("device_name", msg.optString("device_name", "RupeeTrack Device"));
                                     peer.put("platform", msg.optString("platform", "Desktop"));
                                     peer.put("fingerprint", msg.optString("fingerprint", ""));
                                     peer.put("host", rHost);
@@ -322,7 +538,7 @@ public class MainActivity extends BridgeActivity {
                     });
                     udpThread.start();
 
-                    // 2. Parallel native Java TCP/HTTP scan of exact active Wi-Fi subnet(s)
+                    // 2. Parallel native Java TCP/HTTP port 18473 scan across active Wi-Fi subnet(s)
                     ExecutorService pool = Executors.newFixedThreadPool(48);
                     final int scanPort = extraPort > 0 ? extraPort : DEFAULT_SYNC_PORT;
 
@@ -336,7 +552,7 @@ public class MainActivity extends BridgeActivity {
                         });
                     }
 
-                    // USB adb reverse loopback check
+                    // USB adb reverse loopback check (note: localDeviceId filter prevents matching self)
                     pool.submit(() -> {
                         JSONObject peer = probeHttpPeer("127.0.0.1", DEFAULT_SYNC_PORT);
                         if (peer != null && found.putIfAbsent(peer.optString("device_id"), peer) == null) {
@@ -533,11 +749,13 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        startEmbeddedHttpServer();
         startUdpBeaconResponder();
         if (this.bridge != null && this.bridge.getWebView() != null) {
             this.bridge.getWebView().addJavascriptInterface(new UpdaterBridge(), "RupeeTrackUpdater");
             this.bridge.getWebView().addJavascriptInterface(new BiometricBridge(), "RupeeTrackBiometric");
             this.bridge.getWebView().addJavascriptInterface(new DiscoveryBridge(), "RupeeTrackDiscovery");
+            this.bridge.getWebView().addJavascriptInterface(new HttpBridge(), "RupeeTrackHttp");
 
             getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
                 @Override
@@ -554,48 +772,24 @@ public class MainActivity extends BridgeActivity {
                     );
                 }
             });
-            this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
-                @Override
-                public void onPermissionRequest(final PermissionRequest request) {
-                    runOnUiThread(() -> {
-                        if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
-                                == PackageManager.PERMISSION_GRANTED) {
-                            request.grant(request.getResources());
-                        } else {
-                            pendingWebPermission = request;
-                            ActivityCompat.requestPermissions(
-                                MainActivity.this,
-                                new String[]{Manifest.permission.CAMERA},
-                                REQ_CAMERA
-                            );
-                        }
-                    });
-                }
-            });
             dispatchSharedTextIntent(getIntent());
         }
     }
 
     @Override
     public void onDestroy() {
+        httpServerRunning = false;
         udpResponderRunning = false;
+        jsHttpBridgeReady = false;
+        if (httpServerSocket != null) {
+            try { httpServerSocket.close(); } catch (Exception ignored) {}
+            httpServerSocket = null;
+        }
         if (udpResponderSocket != null) {
             try { udpResponderSocket.close(); } catch (Exception ignored) {}
             udpResponderSocket = null;
         }
+        httpWorkers.shutdownNow();
         super.onDestroy();
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_CAMERA && pendingWebPermission != null) {
-            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                pendingWebPermission.grant(pendingWebPermission.getResources());
-            } else {
-                pendingWebPermission.deny();
-            }
-            pendingWebPermission = null;
-        }
     }
 }

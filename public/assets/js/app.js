@@ -191,7 +191,7 @@ async function loadDevicesAndSyncView() {
       devList.className = 'settings-list';
       devList.style.marginBottom = '0';
       devList.innerHTML = devices.length === 0
-        ? '<div class="settings-row" style="cursor:default;"><span class="settings-row-sub">No paired devices yet. Tap Find Nearby or Scan QR.</span></div>'
+        ? '<div class="settings-row" style="cursor:default;"><span class="settings-row-sub">No paired devices yet. Tap Find Nearby Devices to discover devices on your Wi-Fi.</span></div>'
         : devices.map((d) => `
           <div class="device-accordion-item">
             <button type="button" class="settings-row btn-dev-toggle" data-id="${escapeHtml(d.device_id)}">
@@ -1530,9 +1530,12 @@ function connectSSE() {
           window.__onIncomingPairRequest(msg.data);
         }
         return;
-      } else if ((msg.event === 'pairing_approved' || msg.event === 'pairing_rejected') && msg.data) {
+      } else if ((msg.event === 'pairing_approved' || msg.event === 'pairing_rejected' || msg.event === 'pairing_updated' || msg.event === 'pairing_completed') && msg.data) {
         if (typeof window.__onOutgoingPairEvent === 'function') {
           window.__onOutgoingPairEvent(msg.event, msg.data);
+        }
+        if (typeof window.__onIncomingPairEvent === 'function') {
+          window.__onIncomingPairEvent(msg.event, msg.data);
         }
       }
     } catch (_) {}
@@ -2212,7 +2215,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let updateInProgress = false;
   let lastUpdateInfo = null;
-  const APP_FALLBACK_VERSION = '1.2.5';
+  const APP_FALLBACK_VERSION = '1.2.6';
 
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');
@@ -2787,55 +2790,27 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  let activePairingSessionId = null;
-  document.getElementById('btn-pair-new').addEventListener('click', async () => {
-    try {
-      const h = window.location.hostname;
-      const isLocal = !h || h === 'localhost' || h === '127.0.0.1' || h === '::1';
-      const inv = await api.createPairing({
-        ...(isLocal ? {} : { host: h }),
-        port: Number(window.location.port) || 18473
-      });
-      activePairingSessionId = inv.session_id;
-      const jsonStr = JSON.stringify(inv.qr_payload);
-      document.getElementById('pairing-qr-json').value = JSON.stringify(inv.qr_payload, null, 2);
-      document.getElementById('pairing-expires').textContent = formatDate(inv.expires_at);
-      const qrBox = document.getElementById('pairing-qr-box');
-      if (qrBox && typeof window.qrcode === 'function') {
-        const qr = window.qrcode(0, 'L');
-        qr.addData(jsonStr);
-        qr.make();
-        qrBox.innerHTML = qr.createSvgTag(3, 0);
-      } else if (qrBox) {
-        qrBox.innerHTML = '<span style="color:#0f172a; font-size:12px;">QR preview unavailable offline — share payload below.</span>';
-      }
-      openModal('modal-pairing');
-    } catch (err) {
-      showToast('!', err.message);
-    }
-  });
-  document.getElementById('btn-approve-pairing').addEventListener('click', async () => {
-    if (!activePairingSessionId) return;
-    try {
-      await api.approvePairing(activePairingSessionId);
-      closeModal('modal-pairing');
-      loadDevicesAndSyncView();
-    } catch (err) {
-      showToast('!', err.message);
-    }
-  });
-  document.getElementById('btn-reject-pairing').addEventListener('click', async () => {
-    if (activePairingSessionId) {
-      await api.rejectPairing(activePairingSessionId).catch(() => {});
-      activePairingSessionId = null;
-    }
-    closeModal('modal-pairing');
-  });
-
-  // ── Mutual-Approval Live Pairing Notification (AirDrop / LocalSend style) ──
+  // ── Mutual-Approval Live Pairing Notification (Both devices must Allow to share encryption key) ──
   let pendingIncomingPair = null;
+  let incomingPollTimer = null;
+  let incomingAllowed = false;
+  let incomingCompleting = false;
+
   let activeOutgoingSession = null;
   let outgoingPollTimer = null;
+  let outgoingAllowed = false;
+  let outgoingCompleting = false;
+
+  function stopIncomingPolling() {
+    if (incomingPollTimer) {
+      clearInterval(incomingPollTimer);
+      incomingPollTimer = null;
+    }
+    pendingIncomingPair = null;
+    incomingAllowed = false;
+    incomingCompleting = false;
+  }
+  window.__onIncomingModalClosed = stopIncomingPolling;
 
   function stopOutgoingPolling() {
     if (outgoingPollTimer) {
@@ -2843,69 +2818,142 @@ window.addEventListener('DOMContentLoaded', () => {
       outgoingPollTimer = null;
     }
     activeOutgoingSession = null;
+    outgoingAllowed = false;
+    outgoingCompleting = false;
   }
   window.__onOutgoingModalClosed = stopOutgoingPolling;
 
+  async function handleIncomingPairedSuccess(device, fallbackName) {
+    if (incomingCompleting) return;
+    incomingCompleting = true;
+    const statusEl = document.getElementById('incoming-pair-status');
+    if (statusEl) statusEl.textContent = 'Encryption key shared! Syncing data…';
+    const peerId = device?.device_id || pendingIncomingPair?.device_id;
+    stopIncomingPolling();
+    closeModal('modal-incoming-pair');
+    showToast('✓', `Encryption key shared & paired with ${device?.device_name || fallbackName}! Syncing…`);
+    if (peerId) {
+      resetRemoteCircuitBreaker();
+      await api.syncPeer(peerId).catch(() => {});
+    }
+    await loadAllData();
+    if (state.currentView === 'devices') loadDevicesAndSyncView();
+  }
+
   function showIncomingPairModal(req) {
     if (!req || !req.session_id) return;
+    if (pendingIncomingPair && pendingIncomingPair.session_id === req.session_id) return;
+    stopIncomingPolling();
     pendingIncomingPair = req;
+    incomingAllowed = false;
+    incomingCompleting = false;
+
     const devEl = document.getElementById('incoming-pair-device');
     const subEl = document.getElementById('incoming-pair-subtitle');
     const codeEl = document.getElementById('incoming-pair-code');
+    const statusEl = document.getElementById('incoming-pair-status');
     const acceptBtn = document.getElementById('btn-incoming-pair-accept');
     const declineBtn = document.getElementById('btn-incoming-pair-decline');
-    if (devEl) devEl.textContent = `${req.device_name || 'Nearby Device'} (${req.platform || 'Device'})`;
+    const targetName = req.device_name || 'Nearby Device';
+    if (devEl) devEl.textContent = `${targetName} (${req.platform || 'Device'})`;
     if (subEl) {
       const addr = req.host ? ` at ${req.host}${req.port ? `:${req.port}` : ''}` : '';
-      subEl.textContent = `Device${addr} wants to pair and exchange encrypted sync keys with you.`;
+      subEl.textContent = `Device${addr} wants to pair with you.`;
     }
-    if (codeEl) codeEl.textContent = req.verification_code || 'ECDH';
-    if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = 'Accept & Pair'; }
-    if (declineBtn) declineBtn.disabled = false;
+    if (codeEl) codeEl.textContent = req.verification_code || '------';
+    if (statusEl) statusEl.textContent = 'Both devices must tap Allow to share the encryption key. If either taps Deny, no key is shared.';
+    if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = 'Allow & Share Key'; }
+    if (declineBtn) { declineBtn.disabled = false; declineBtn.textContent = 'Deny'; }
     openModal('modal-incoming-pair');
+
+    const startedAt = Date.now();
+    incomingPollTimer = setInterval(async () => {
+      if (!pendingIncomingPair || incomingCompleting) return;
+      if (Date.now() - startedAt > 95000) {
+        stopIncomingPolling();
+        closeModal('modal-incoming-pair');
+        showToast('!', 'Pairing request expired — no key shared');
+        return;
+      }
+      try {
+        const st = await api.pollIncomingPairingStatus(pendingIncomingPair);
+        if (!pendingIncomingPair || incomingCompleting) return;
+        if (st.status === 'Completed' || st.status === 'Approved') {
+          if (st.status === 'Completed') {
+            await handleIncomingPairedSuccess(st.device, targetName);
+          } else if (statusEl) {
+            statusEl.textContent = 'Both allowed ✓ — Finalizing encryption key exchange…';
+          }
+        } else if (st.status === 'Rejected') {
+          stopIncomingPolling();
+          closeModal('modal-incoming-pair');
+          showToast('ℹ', `Pairing denied — encryption key was not shared`);
+        } else if (st.status === 'Expired') {
+          stopIncomingPolling();
+          closeModal('modal-incoming-pair');
+          showToast('!', 'Pairing request expired — no key shared');
+        } else if (!incomingAllowed && st.initiator_approved && statusEl) {
+          statusEl.textContent = `${targetName} allowed ✓ — Tap Allow & Share Key to share encryption key.`;
+        }
+      } catch (_) {}
+    }, 900);
   }
   window.__onIncomingPairRequest = showIncomingPairModal;
 
+  window.__onIncomingPairEvent = (eventName, data) => {
+    if (!pendingIncomingPair || !data) return;
+    if (data.session_id && data.session_id !== pendingIncomingPair.session_id) return;
+    if (eventName === 'pairing_completed' || (eventName === 'pairing_approved' && data.device)) {
+      handleIncomingPairedSuccess(data.device, pendingIncomingPair.device_name || 'Device');
+    } else if (eventName === 'pairing_rejected') {
+      stopIncomingPolling();
+      closeModal('modal-incoming-pair');
+      showToast('ℹ', 'Pairing denied — encryption key was not shared');
+    }
+  };
+
   document.getElementById('btn-incoming-pair-accept')?.addEventListener('click', async () => {
-    if (!pendingIncomingPair) return;
+    if (!pendingIncomingPair || incomingAllowed) return;
     const req = pendingIncomingPair;
     const acceptBtn = document.getElementById('btn-incoming-pair-accept');
     const declineBtn = document.getElementById('btn-incoming-pair-decline');
-    if (acceptBtn) { acceptBtn.disabled = true; acceptBtn.textContent = 'Exchanging keys...'; }
-    if (declineBtn) declineBtn.disabled = true;
+    const statusEl = document.getElementById('incoming-pair-status');
+    incomingAllowed = true;
+    if (acceptBtn) { acceptBtn.disabled = true; acceptBtn.textContent = 'Allowed ✓'; }
+    if (statusEl) statusEl.textContent = `You allowed ✓ — Waiting for ${req.device_name || 'other device'} to Allow…`;
     try {
       const res = await api.acceptIncomingPairing(req);
-      pendingIncomingPair = null;
-      closeModal('modal-incoming-pair');
-      showToast('✓', `Paired with ${req.device_name || 'Device'}! Syncing...`);
-      const peerId = res?.device?.device_id || req.device_id;
-      if (peerId) {
-        resetRemoteCircuitBreaker();
-        await api.syncPeer(peerId).catch(() => {});
+      if (res?.status === 'Completed') {
+        await handleIncomingPairedSuccess(res.device, req.device_name || 'Device');
+      } else if (res?.status === 'Rejected') {
+        stopIncomingPolling();
+        closeModal('modal-incoming-pair');
+        showToast('ℹ', 'Pairing denied — encryption key was not shared');
       }
-      await loadAllData();
-      if (state.currentView === 'devices') loadDevicesAndSyncView();
     } catch (err) {
-      showToast('!', err.message || 'Could not complete pairing');
-      if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = 'Accept & Pair'; }
+      incomingAllowed = false;
+      showToast('!', err.message || 'Could not record approval');
+      if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = 'Allow & Share Key'; }
       if (declineBtn) declineBtn.disabled = false;
     }
   });
 
   document.getElementById('btn-incoming-pair-decline')?.addEventListener('click', async () => {
     const req = pendingIncomingPair;
-    pendingIncomingPair = null;
+    stopIncomingPolling();
     closeModal('modal-incoming-pair');
     if (req) {
       await api.declineIncomingPairing(req).catch(() => {});
-      showToast('ℹ', `Declined pairing request from ${req.device_name || 'device'}`);
+      showToast('ℹ', 'Pairing denied — encryption key was not shared');
     }
   });
 
   async function handleOutgoingPairedSuccess(device, fallbackName) {
-    stopOutgoingPolling();
+    if (outgoingCompleting) return;
+    outgoingCompleting = true;
     const statusEl = document.getElementById('outgoing-pair-status');
-    if (statusEl) statusEl.textContent = 'Keys exchanged! Syncing data…';
+    if (statusEl) statusEl.textContent = 'Encryption key shared! Syncing data…';
+    stopOutgoingPolling();
     if (device?.device_id) {
       resetRemoteCircuitBreaker();
       await api.syncPeer(device.device_id).catch(() => {});
@@ -2913,7 +2961,7 @@ window.addEventListener('DOMContentLoaded', () => {
     closeModal('modal-outgoing-pair');
     const panel = document.getElementById('nearby-devices-panel');
     if (panel) panel.style.display = 'none';
-    showToast('✓', `Paired & synced with ${device?.device_name || fallbackName}`);
+    showToast('✓', `Encryption key shared & synced with ${device?.device_name || fallbackName}`);
     await loadAllData();
     loadDevicesAndSyncView();
   }
@@ -2921,13 +2969,16 @@ window.addEventListener('DOMContentLoaded', () => {
   window.__onOutgoingPairEvent = (eventName, data) => {
     if (!activeOutgoingSession || !data) return;
     if (data.session_id && data.session_id !== activeOutgoingSession.session_id) return;
-    if (eventName === 'pairing_approved') {
+    if ((eventName === 'pairing_approved' || eventName === 'pairing_completed') && data.device) {
       handleOutgoingPairedSuccess(data.device, activeOutgoingSession.target_name);
+    } else if (eventName === 'pairing_updated' && data.responder_approved && !outgoingAllowed) {
+      const statusEl = document.getElementById('outgoing-pair-status');
+      if (statusEl) statusEl.textContent = `${activeOutgoingSession.target_name} allowed ✓ — Tap Allow & Share Key to finish!`;
     } else if (eventName === 'pairing_rejected') {
       const targetName = activeOutgoingSession.target_name;
       stopOutgoingPolling();
       closeModal('modal-outgoing-pair');
-      showToast('!', `Pairing declined by ${targetName}`);
+      showToast('!', `Pairing denied by ${targetName} — encryption key was not shared`);
     }
   };
 
@@ -2936,51 +2987,91 @@ window.addEventListener('DOMContentLoaded', () => {
     const devEl = document.getElementById('outgoing-pair-device');
     const codeEl = document.getElementById('outgoing-pair-code');
     const statusEl = document.getElementById('outgoing-pair-status');
+    const allowBtn = document.getElementById('btn-outgoing-pair-allow');
+    const denyBtn = document.getElementById('btn-outgoing-pair-cancel');
     const targetName = peer.device_name || peer.host || 'Device';
     if (devEl) devEl.textContent = `${targetName} (${peer.platform || 'Device'})`;
     if (codeEl) codeEl.textContent = '--- ---';
-    if (statusEl) statusEl.textContent = `Sending pairing request to ${targetName}…`;
+    if (statusEl) statusEl.textContent = `Sending pairing alert to ${targetName}…`;
+    if (allowBtn) { allowBtn.disabled = true; allowBtn.textContent = 'Allow & Share Key'; }
+    if (denyBtn) { denyBtn.disabled = false; denyBtn.textContent = 'Deny'; }
     openModal('modal-outgoing-pair');
 
     const init = await api.initiatePairing(peer);
     activeOutgoingSession = { session_id: init.session_id, target_name: targetName };
-    if (codeEl) codeEl.textContent = init.verification_code || 'ECDH';
-    if (statusEl) statusEl.textContent = `Notification sent! Tap "Accept & Pair" on ${targetName}…`;
+    outgoingAllowed = false;
+    outgoingCompleting = false;
+    if (codeEl) codeEl.textContent = init.verification_code || '------';
+    if (statusEl) statusEl.textContent = `Alert shown on both devices. Tap Allow & Share Key on both ${targetName} and here to exchange keys.`;
+    if (allowBtn) allowBtn.disabled = false;
 
     const startedAt = Date.now();
     outgoingPollTimer = setInterval(async () => {
-      if (!activeOutgoingSession) {
-        stopOutgoingPolling();
-        return;
-      }
+      if (!activeOutgoingSession || outgoingCompleting) return;
       if (Date.now() - startedAt > 95000) {
         stopOutgoingPolling();
-        if (statusEl) statusEl.textContent = 'Pairing request timed out. Please try again.';
+        if (statusEl) statusEl.textContent = 'Pairing request timed out — no key shared.';
         return;
       }
       try {
         const st = await api.pollOutgoingPairing(activeOutgoingSession.session_id);
-        if (!activeOutgoingSession) return;
+        if (!activeOutgoingSession || outgoingCompleting) return;
         if (st.status === 'Completed') {
           await handleOutgoingPairedSuccess(st.device, targetName);
         } else if (st.status === 'Rejected') {
           stopOutgoingPolling();
           closeModal('modal-outgoing-pair');
-          showToast('!', `Pairing declined by ${targetName}`);
+          showToast('!', `Pairing denied by ${targetName} — encryption key was not shared`);
         } else if (st.status === 'Expired') {
           stopOutgoingPolling();
           closeModal('modal-outgoing-pair');
-          showToast('!', 'Pairing request expired');
+          showToast('!', 'Pairing request expired — no key shared');
+        } else if (!outgoingAllowed && st.responder_approved && statusEl) {
+          statusEl.textContent = `${targetName} allowed ✓ — Tap Allow & Share Key to share encryption key!`;
         }
       } catch (_) {}
-    }, 1000);
+    }, 800);
   }
 
+  document.getElementById('btn-outgoing-pair-allow')?.addEventListener('click', async () => {
+    if (!activeOutgoingSession || outgoingAllowed) return;
+    const sid = activeOutgoingSession.session_id;
+    const targetName = activeOutgoingSession.target_name;
+    const allowBtn = document.getElementById('btn-outgoing-pair-allow');
+    const statusEl = document.getElementById('outgoing-pair-status');
+    outgoingAllowed = true;
+    if (allowBtn) { allowBtn.disabled = true; allowBtn.textContent = 'Allowed ✓'; }
+    if (statusEl) statusEl.textContent = `You allowed ✓ — Waiting for ${targetName} to tap Allow…`;
+    try {
+      const res = await api.decideOutgoingPairing(sid, true);
+      if (res?.status === 'Completed') {
+        await handleOutgoingPairedSuccess(res.device, targetName);
+      } else if (res?.status === 'Rejected') {
+        stopOutgoingPolling();
+        closeModal('modal-outgoing-pair');
+        showToast('!', `Pairing denied by ${targetName} — encryption key was not shared`);
+      }
+    } catch (err) {
+      outgoingAllowed = false;
+      if (allowBtn) { allowBtn.disabled = false; allowBtn.textContent = 'Allow & Share Key'; }
+      showToast('!', err.message || 'Could not confirm pairing');
+    }
+  });
+
   document.getElementById('btn-outgoing-pair-cancel')?.addEventListener('click', () => {
+    const sid = activeOutgoingSession?.session_id;
     stopOutgoingPolling();
     closeModal('modal-outgoing-pair');
+    if (sid) {
+      api.decideOutgoingPairing(sid, false).catch(() => {});
+    }
+    showToast('ℹ', 'Pairing denied — encryption key was not shared');
   });
-  document.querySelector('[data-close="modal-outgoing-pair"]')?.addEventListener('click', stopOutgoingPolling);
+  document.querySelector('[data-close="modal-outgoing-pair"]')?.addEventListener('click', () => {
+    const sid = activeOutgoingSession?.session_id;
+    stopOutgoingPolling();
+    if (sid) api.decideOutgoingPairing(sid, false).catch(() => {});
+  });
 
   document.getElementById('btn-find-nearby')?.addEventListener('click', async () => {
     const panel = document.getElementById('nearby-devices-panel');
@@ -3050,106 +3141,6 @@ window.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       if (status) status.textContent = 'Error';
       showToast('!', err.message || 'Wi-Fi scan failed');
-    }
-  });
-
-  let qrStream = null;
-  let qrRafId = null;
-
-  function stopQrScanner() {
-    if (qrRafId) { cancelAnimationFrame(qrRafId); qrRafId = null; }
-    if (qrStream) {
-      qrStream.getTracks().forEach((t) => t.stop());
-      qrStream = null;
-    }
-    const video = document.getElementById('qr-scanner-video');
-    if (video) video.srcObject = null;
-    const box = document.getElementById('qr-scanner-box');
-    const startBtn = document.getElementById('btn-start-qr-scan');
-    const stopBtn = document.getElementById('btn-stop-qr-scan');
-    if (box) box.style.display = 'none';
-    if (startBtn) startBtn.style.display = 'inline-flex';
-    if (stopBtn) stopBtn.style.display = 'none';
-  }
-  window.__stopQrScanner = stopQrScanner;
-
-  async function startQrScanner() {
-    const box = document.getElementById('qr-scanner-box');
-    const video = document.getElementById('qr-scanner-video');
-    const statusEl = document.getElementById('qr-scan-status');
-    const startBtn = document.getElementById('btn-start-qr-scan');
-    const stopBtn = document.getElementById('btn-stop-qr-scan');
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showToast('!', 'Camera unavailable on this browser — paste QR JSON below.');
-      return;
-    }
-    try {
-      stopQrScanner();
-      qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-      video.srcObject = qrStream;
-      await video.play();
-      if (box) box.style.display = 'block';
-      if (startBtn) startBtn.style.display = 'none';
-      if (stopBtn) stopBtn.style.display = 'inline-flex';
-      if (statusEl) statusEl.textContent = 'Point camera at Laptop QR code...';
-
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      const detector = ('BarcodeDetector' in window) ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
-
-      const scanFrame = async () => {
-        if (!qrStream) return;
-        if (video.readyState >= 2 && video.videoWidth > 0) {
-          try {
-            let decoded = null;
-            if (detector) {
-              const codes = await detector.detect(video);
-              if (codes && codes.length > 0) decoded = codes[0].rawValue;
-            }
-            if (!decoded && typeof window.jsQR === 'function') {
-              canvas.width = video.videoWidth;
-              canvas.height = video.videoHeight;
-              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-              const res = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
-              if (res && res.data) decoded = res.data;
-            }
-            if (decoded) {
-              document.getElementById('join-qr-input').value = decoded;
-              stopQrScanner();
-              document.getElementById('btn-confirm-join-qr').click();
-              return;
-            }
-          } catch {}
-        }
-        qrRafId = requestAnimationFrame(scanFrame);
-      };
-      qrRafId = requestAnimationFrame(scanFrame);
-    } catch (err) {
-      stopQrScanner();
-      showToast('!', `Camera error: ${err.message || 'Permission denied'}`);
-    }
-  }
-
-  document.getElementById('btn-start-qr-scan')?.addEventListener('click', startQrScanner);
-  document.getElementById('btn-stop-qr-scan')?.addEventListener('click', stopQrScanner);
-
-  document.getElementById('btn-join-qr').addEventListener('click', () => {
-    document.getElementById('join-qr-input').value = '';
-    openModal('modal-join-pairing');
-    startQrScanner();
-  });
-  document.getElementById('btn-confirm-join-qr').addEventListener('click', async () => {
-    try {
-      stopQrScanner();
-      const qr = JSON.parse(document.getElementById('join-qr-input').value.trim());
-      const h = window.location.hostname;
-      const isLocal = !h || h === 'localhost' || h === '127.0.0.1' || h === '::1';
-      await api.joinRemotePairing(qr, isLocal ? '' : h, Number(window.location.port) || 18473);
-      closeModal('modal-join-pairing');
-      loadDevicesAndSyncView();
-    } catch (err) {
-      showToast('!', err.message || 'Invalid QR payload');
     }
   });
 

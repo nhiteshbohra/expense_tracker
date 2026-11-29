@@ -22,8 +22,6 @@
   <meta name="description" content="Cross-platform expense tracker with offline auto-sync, wallets, budgets, and goals." />
   <link rel="stylesheet" href="/assets/css/styles.css" />
   <script defer src="/assets/js/vendor/chart.umd.min.js"></script>
-  <script defer src="/assets/js/vendor/qrcode.min.js"></script>
-  <script defer src="/assets/js/vendor/jsqr.js"></script>
 </head>
 <body>
 
@@ -443,12 +441,10 @@
             </div>
             <div id="current-device-card" class="wallet-card"></div>
             <details style="margin-top:10px; font-size:12px; color:var(--text-dim);">
-              <summary style="cursor:pointer; user-select:none;">Advanced: Connect by IP or QR Code</summary>
+              <summary style="cursor:pointer; user-select:none;">Advanced: Connect by IP</summary>
               <div style="margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <input type="text" id="apk-server-url-input" class="input-field" placeholder="192.168.1.70 or http://192.168.1.70:18473" style="flex:1; min-width:180px;" />
                 <button class="btn btn-secondary btn-sm" id="btn-save-server-url">Pair by IP</button>
-                <button class="btn btn-secondary btn-sm" id="btn-join-qr">Scan QR</button>
-                <button class="btn btn-secondary btn-sm" id="btn-pair-new">Show QR</button>
               </div>
             </details>
           </div>
@@ -506,7 +502,7 @@
               <span class="settings-chevron">&rsaquo;</span>
             </button>
             <button type="button" class="settings-row" id="btn-check-updates">
-              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.5 — Tap to check &amp; auto-install</span></div>
+              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.6 — Tap to check &amp; auto-install</span></div>
               <span class="settings-chevron">&rsaquo;</span>
             </button>
           </div>
@@ -1001,49 +997,6 @@
     </div>
   </div>
 
-  <!-- MODAL: PAIR NEW DEVICE -->
-  <div class="modal-overlay" id="modal-pairing">
-    <div class="modal-box">
-      <div class="modal-title"><span>Pair New Device</span><button class="modal-close" data-close="modal-pairing">&times;</button></div>
-      <div class="form-stack">
-        <div id="pairing-qr-box" style="display:flex; justify-content:center; padding:12px; background:#ffffff; border-radius:8px;"></div>
-        <div>
-          <label class="field-label">Pairing Invitation Payload (QR / Code)</label>
-          <textarea id="pairing-qr-json" class="input-field" rows="4" readonly style="font-family:monospace; font-size:11px;"></textarea>
-        </div>
-        <div style="font-size:12px; color:var(--text-dim);">Expires at: <span id="pairing-expires">-</span></div>
-      </div>
-      <div class="form-row">
-        <button type="button" class="btn btn-secondary" id="btn-reject-pairing">Cancel</button>
-        <button type="button" class="btn btn-primary" id="btn-approve-pairing">Approve Pairing</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: JOIN PAIRING VIA QR PAYLOAD -->
-  <div class="modal-overlay" id="modal-join-pairing">
-    <div class="modal-box">
-      <div class="modal-title"><span>Scan QR to Pair</span><button class="modal-close" data-close="modal-join-pairing">&times;</button></div>
-      <div class="form-stack">
-        <div id="qr-scanner-box" style="display:none; position:relative; border-radius:var(--radius); overflow:hidden; border:1px solid var(--border); background:#000;">
-          <video id="qr-scanner-video" playsinline autoplay muted style="width:100%; max-height:260px; object-fit:cover; display:block;"></video>
-          <div id="qr-scan-status" style="padding:8px 12px; font-size:12px; color:#eef2f6; background:rgba(15,17,21,0.85); text-align:center;">Point camera at the QR code on your other device</div>
-        </div>
-        <div style="display:flex; gap:8px;">
-          <button type="button" class="btn btn-primary btn-sm" id="btn-start-qr-scan" style="flex:1;">Open Camera Scanner</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-stop-qr-scan" style="display:none;">Stop Camera</button>
-        </div>
-        <details style="font-size:12px; color:var(--text-dim);">
-          <summary style="cursor:pointer; user-select:none;">Manual: Paste QR code text</summary>
-          <div style="margin-top:8px; display:flex; flex-direction:column; gap:8px;">
-            <textarea id="join-qr-input" class="input-field" rows="3" placeholder='Paste QR code text here...' style="font-family:monospace; font-size:11.5px;"></textarea>
-            <button type="button" class="btn btn-primary btn-block" id="btn-confirm-join-qr">Pair Device</button>
-          </div>
-        </details>
-      </div>
-    </div>
-  </div>
-
   <!-- MODAL: RENAME DEVICE -->
   <div class="modal-overlay" id="modal-rename-device">
     <div class="modal-box">
@@ -1240,7 +1193,7 @@
         <div class="update-version-grid">
           <div class="update-version-card">
             <span class="update-version-lbl">Current Version</span>
-            <strong class="tabular" id="upd-current-ver">v1.2.5</strong>
+            <strong class="tabular" id="upd-current-ver">v1.2.6</strong>
           </div>
           <div class="update-version-card">
             <span class="update-version-lbl">Latest Release</span>
@@ -1260,34 +1213,34 @@
     </div>
   </div>
 
-  <!-- MODAL: INCOMING PAIRING REQUEST NOTIFICATION (MUTUAL ECDH APPROVAL) -->
+  <!-- MODAL: INCOMING PAIRING ALERT (MUTUAL ALLOW/DENY BEFORE KEY EXCHANGE) -->
   <div class="modal-overlay" id="modal-incoming-pair">
     <div class="modal-box" style="max-width:420px; text-align:center;">
       <div class="modal-title">
-        <span>Incoming Pairing Request</span>
+        <span>Pairing Alert</span>
         <button type="button" class="modal-close" data-close="modal-incoming-pair">&times;</button>
       </div>
       <div class="form-stack" style="align-items:center; text-align:center;">
         <div class="pair-device-pill" id="incoming-pair-device">Nearby Device</div>
-        <div style="font-size:13px; color:var(--text-muted);" id="incoming-pair-subtitle">Wants to pair and exchange encrypted sync keys with this device.</div>
+        <div style="font-size:13px; color:var(--text-muted);" id="incoming-pair-subtitle">Wants to pair and share an encryption key with this device.</div>
         <div class="pair-code-box">
           <span class="pair-code-label">Verification Code (ECDH P-256)</span>
           <strong class="pair-code-value tabular" id="incoming-pair-code">000 000</strong>
         </div>
-        <div style="font-size:11.5px; color:var(--text-dim);">Confirm this 6-digit code matches the other device before accepting.</div>
+        <div class="pair-waiting-status" id="incoming-pair-status">If both devices click Allow, the encryption key is shared securely. If either clicks Deny, no key is shared.</div>
       </div>
       <div class="form-row" style="margin-top:14px;">
-        <button type="button" class="btn btn-secondary" id="btn-incoming-pair-decline">Decline</button>
-        <button type="button" class="btn btn-primary" id="btn-incoming-pair-accept">Accept &amp; Pair</button>
+        <button type="button" class="btn btn-secondary" id="btn-incoming-pair-decline">Deny</button>
+        <button type="button" class="btn btn-primary" id="btn-incoming-pair-accept">Allow &amp; Share Key</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL: OUTGOING PAIRING WAITING FOR APPROVAL -->
+  <!-- MODAL: OUTGOING PAIRING ALERT (MUTUAL ALLOW/DENY BEFORE KEY EXCHANGE) -->
   <div class="modal-overlay" id="modal-outgoing-pair">
     <div class="modal-box" style="max-width:420px; text-align:center;">
       <div class="modal-title">
-        <span>Pairing Device</span>
+        <span>Pairing Alert</span>
         <button type="button" class="modal-close" data-close="modal-outgoing-pair">&times;</button>
       </div>
       <div class="form-stack" style="align-items:center; text-align:center;">
@@ -1296,9 +1249,12 @@
           <span class="pair-code-label">Verification Code (ECDH P-256)</span>
           <strong class="pair-code-value tabular" id="outgoing-pair-code">--- ---</strong>
         </div>
-        <div class="pair-waiting-status" id="outgoing-pair-status">Waiting for the other device to tap Accept…</div>
+        <div class="pair-waiting-status" id="outgoing-pair-status">Tap Allow on both devices to share the encryption key.</div>
       </div>
-      <button type="button" class="btn btn-secondary btn-block" id="btn-outgoing-pair-cancel" style="margin-top:12px;">Cancel</button>
+      <div class="form-row" style="margin-top:12px;">
+        <button type="button" class="btn btn-secondary" id="btn-outgoing-pair-cancel">Deny</button>
+        <button type="button" class="btn btn-primary" id="btn-outgoing-pair-allow">Allow &amp; Share Key</button>
+      </div>
     </div>
   </div>
 

@@ -19,12 +19,15 @@ function createSyncRoutes({ db, sseService }) {
   router.post('/devices/:id/resume', ctrl.resumeDevice);
   router.delete('/devices/:id', ctrl.deleteDevice);
 
-  // Mutual-Approval & QR Pairing
+  // Port-Based Mutual-Approval Pairing (& internal session routes)
   router.post('/pairing/create', ctrl.createPairing);
   router.post('/pairing/request', ctrl.receivePairingRequest);
   router.get('/pairing/pending', ctrl.listPendingPairingRequests);
   router.get('/pairing/request/:sessionId/status', ctrl.getPairingRequestStatus);
+  router.post('/pairing/request/:sessionId/decision', ctrl.decideIncomingPairing);
+  router.post('/pairing/request/:sessionId/exchange', ctrl.exchangePairingKeys);
   router.post('/pairing/initiate', ctrl.initiatePairing);
+  router.post('/pairing/outgoing/:sessionId/decision', ctrl.decideOutgoingPairing);
   router.get('/pairing/outgoing/:sessionId/poll', ctrl.pollOutgoingPairing);
   router.post('/pairing/join', ctrl.joinPairing);
   router.post('/pairing/join-remote', ctrl.joinRemotePairing);

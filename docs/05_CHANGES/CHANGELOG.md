@@ -5,6 +5,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.6] - 2026-11-29
+### Changed
+- **Port-18473 Everywhere & Strict Mutual-Approval Key Exchange**:
+  - Enabled a native Java `ServerSocket` HTTP listener on port `18473` (with `HttpBridge` into WebView `localStore.js`) inside Android `MainActivity.java` so Android phones keep port `18473` listening on Wi-Fi just like Desktops.
+  - Replaced 1-sided/pre-key pairing with a strict two-sided deferred-key mutual-approval flow: clicking **Pair** pops up a symmetric alert with matching 6-digit code and **`Allow & Share Key` / `Deny`** buttons on **both** devices (`#modal-outgoing-pair` & `#modal-incoming-pair`). Zero ECDH keys are exchanged unless **both** devices tap Allow; if either taps Deny, both alerts close and no encryption key is shared or saved.
+  - Added full RFC-5869 WebCrypto HKDF-SHA256 (`deriveSharedSecretHexWebCrypto`), HMAC verification (`verifySyncHmacWebCrypto`), and bidirectional HTTP sync endpoint routing inside `localStore.js` so Desktop ↔ Android and Android ↔ Android pairing & sync work natively over port `18473`.
+
+### Removed
+- **Complete QR Scan & QR Share Removal**:
+  - Removed all QR UI buttons and modals (`#btn-pair-new`, `#btn-join-qr`, `#modal-pairing`, `#modal-join-pairing`), camera QR scanner (`startQrScanner`/`stopQrScanner`), vendor libraries (`qrcode.min.js`, `jsqr.js`), `CAMERA` permission & `<uses-feature android:name="android.hardware.camera">` from `AndroidManifest.xml`, and obsolete frontend/bridge QR API methods.
+
 ## [1.2.5] - 2026-11-29
 ### Fixed
 - **Backend Data-Integrity & Sync Fixes**:

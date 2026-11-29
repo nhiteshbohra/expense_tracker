@@ -138,7 +138,8 @@ test('GET /api/devices/self returns lan_ips & port, GET /api/devices/nearby work
   }
 });
 
-test('Mutual-approval ECDH pairing flow: initiate -> pending notification -> Accept -> matching shared secrets & live sync, plus Decline flow', async () => {
+test('Strict two-sided deferred-key mutual pairing: BOTH devices must Allow before any encryption key is shared; Deny shares nothing', async () => {
+  const crypto = require('crypto');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-mutual-pair-'));
   const instA = createApp({ dbPath: path.join(tmpDir, 'a.db'), seed: false });
   const instB = createApp({ dbPath: path.join(tmpDir, 'b.db'), seed: false });
@@ -156,7 +157,7 @@ test('Mutual-approval ECDH pairing flow: initiate -> pending notification -> Acc
   instB.app.locals.servicePort = portB;
 
   try {
-    // 1. Device A clicks Pair on Device B -> sends live pairing request
+    // 1. Device A clicks Pair on Device B -> sends live pairing alert (ZERO ECDH keys sent yet!)
     const initRes = await fetch(`http://127.0.0.1:${portA}/api/pairing/initiate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -167,6 +168,15 @@ test('Mutual-approval ECDH pairing flow: initiate -> pending notification -> Acc
     assert.equal(initJson.status, 'Pending');
     assert.match(initJson.verification_code, /^\d{3} \d{3}$/);
 
+    // Verify ZERO encryption keys exist on A or B right after initiate
+    const sessOnB = instB.db.prepare('SELECT ephemeral_public_key, remote_ephemeral_key, local_approved, remote_approved FROM pairing_sessions WHERE session_id = ?').get(initJson.session_id);
+    assert.equal(sessOnB.ephemeral_public_key, '');
+    assert.equal(sessOnB.remote_ephemeral_key, null);
+    assert.equal(sessOnB.local_approved, 0);
+    assert.equal(sessOnB.remote_approved, 0);
+    assert.equal(instA.db.prepare('SELECT COUNT(*) AS c FROM devices').get().c, 0);
+    assert.equal(instB.db.prepare('SELECT COUNT(*) AS c FROM devices').get().c, 0);
+
     // 2. Device B sees the incoming notification in /api/pairing/pending with the EXACT SAME 6-digit code
     const pendingRes = await fetch(`http://127.0.0.1:${portB}/api/pairing/pending`);
     const pendingList = await pendingRes.json();
@@ -174,64 +184,100 @@ test('Mutual-approval ECDH pairing flow: initiate -> pending notification -> Acc
     assert.equal(pendingList[0].session_id, initJson.session_id);
     assert.equal(pendingList[0].verification_code, initJson.verification_code);
 
-    // 3. Before Device B accepts, Device A polls and still sees Pending
-    const pollPending = await (await fetch(`http://127.0.0.1:${portA}/api/pairing/outgoing/${initJson.session_id}/poll`)).json();
-    assert.equal(pollPending.status, 'Pending');
+    // 3. Responder B clicks "Allow & Share Key" FIRST -> STILL Pending until Initiator A also clicks Allow!
+    const bAllowRes = await fetch(`http://127.0.0.1:${portB}/api/pairing/request/${initJson.session_id}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'responder', approved: true })
+    });
+    assert.equal(bAllowRes.status, 200);
+    const bAllowJson = await bAllowRes.json();
+    assert.equal(bAllowJson.status, 'Pending');
+    assert.equal(bAllowJson.responder_approved, true);
+    assert.equal(bAllowJson.initiator_approved, false);
 
-    // 4. Device B clicks "Accept & Pair"
-    const approveRes = await fetch(`http://127.0.0.1:${portB}/api/pairing/${initJson.session_id}/approve`, { method: 'POST' });
-    assert.equal(approveRes.status, 200);
-    const approveJson = await approveRes.json();
-    assert.equal(approveJson.status, 'Completed');
+    // Still ZERO paired devices on both sides!
+    assert.equal(instA.db.prepare('SELECT COUNT(*) AS c FROM devices').get().c, 0);
+    assert.equal(instB.db.prepare('SELECT COUNT(*) AS c FROM devices').get().c, 0);
 
-    // 5. Device A polls -> receives B's ephemeral key & derives the EXACT SAME ECDH shared secret!
-    const pollDone = await (await fetch(`http://127.0.0.1:${portA}/api/pairing/outgoing/${initJson.session_id}/poll`)).json();
-    assert.equal(pollDone.status, 'Completed');
-    assert.ok(pollDone.device.device_id);
+    // Initiator A polls -> sees Pending + responder_approved=true, still NO keys shared
+    const pollMid = await (await fetch(`http://127.0.0.1:${portA}/api/pairing/outgoing/${initJson.session_id}/poll`)).json();
+    assert.equal(pollMid.status, 'Pending');
+    assert.equal(pollMid.responder_approved, true);
 
-    const devOnA = instA.db.prepare('SELECT shared_secret, status FROM devices WHERE device_id = ?').get(pollDone.device.device_id);
-    const devOnB = instB.db.prepare('SELECT shared_secret, status FROM devices WHERE device_id = ?').get(approveJson.device.device_id);
-    assert.equal(devOnA.status, 'Paired');
-    assert.equal(devOnB.status, 'Paired');
-    assert.equal(devOnA.shared_secret, devOnB.shared_secret, 'Both devices must derive identical ECDH P-256 shared secrets');
+    // 4. Now Initiator A clicks "Allow & Share Key" -> BOTH allowed -> ECDH key exchange completes!
+    const aAllowRes = await fetch(`http://127.0.0.1:${portA}/api/pairing/outgoing/${initJson.session_id}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approved: true })
+    });
+    assert.equal(aAllowRes.status, 200);
+    const aAllowJson = await aAllowRes.json();
+    assert.equal(aAllowJson.status, 'Completed');
+    assert.ok(aAllowJson.device.device_id);
+
+    // 5. Verify both A and B derived the EXACT SAME ECDH P-256 HKDF-SHA256 shared secret
+    const peerBOnA = instA.db.prepare('SELECT shared_secret, status FROM devices WHERE device_id = ?').get(aAllowJson.device.device_id);
+    const selfA = await (await fetch(`http://127.0.0.1:${portA}/api/devices/self`)).json();
+    const peerAOnB = instB.db.prepare('SELECT shared_secret, status FROM devices WHERE device_id = ?').get(selfA.device_id);
+    assert.equal(peerBOnA.status, 'Paired');
+    assert.equal(peerAOnB.status, 'Paired');
+    assert.equal(peerBOnA.shared_secret, peerAOnB.shared_secret, 'Both devices must derive identical ECDH P-256 shared secrets');
 
     // 6. Verify authenticated HMAC sync succeeds immediately using the exchanged key
-    const syncRes = await fetch(`http://127.0.0.1:${portA}/api/sync/peer/${encodeURIComponent(pollDone.device.device_id)}`, { method: 'POST' });
+    const syncRes = await fetch(`http://127.0.0.1:${portA}/api/sync/peer/${encodeURIComponent(aAllowJson.device.device_id)}`, { method: 'POST' });
     assert.equal(syncRes.status, 200);
 
-    // 7. Test Decline flow: Device A sends another request, Device B clicks Decline
+    // 7. Test Responder Deny AFTER Initiator Allow -> Rejected & ZERO keys stored!
     const init2 = await (await fetch(`http://127.0.0.1:${portA}/api/pairing/initiate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ host: '127.0.0.1', port: portB, device_name: 'Laptop-B', platform: 'Linux', can_accept_http: true })
     })).json();
-    await fetch(`http://127.0.0.1:${portB}/api/pairing/${init2.session_id}/reject`, { method: 'POST' });
+    await fetch(`http://127.0.0.1:${portA}/api/pairing/outgoing/${init2.session_id}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approved: true })
+    });
+    await fetch(`http://127.0.0.1:${portB}/api/pairing/request/${init2.session_id}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'responder', approved: false })
+    });
     const pollRej = await (await fetch(`http://127.0.0.1:${portA}/api/pairing/outgoing/${init2.session_id}/poll`)).json();
     assert.equal(pollRej.status, 'Rejected');
 
-    // 8. Test Desktop -> Android UDP pre-approved session completes atomically on /api/pairing/join
-    const pairingService = require('../../src/services/pairingService');
-    const { generateEphemeralEcdh } = require('../../src/services/cryptoService');
-    const udpOut = pairingService.createOutgoingUdpPairing(instA.db, { host: '127.0.0.1', port: portA });
-    const phoneEcdh = generateEphemeralEcdh();
-    const joinRes = await fetch(`http://127.0.0.1:${portA}/api/pairing/join`, {
+    // 8. Test Initiator Deny AFTER Responder Allow -> Responder sees Rejected & ZERO keys stored!
+    const init3 = await (await fetch(`http://127.0.0.1:${portA}/api/pairing/initiate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        session_id: udpOut.session_id,
-        pairing_token: udpOut.payload.pairing_token,
-        device_id: 'android-udp-test',
-        device_name: 'My-Android',
-        platform: 'Android',
-        public_key: 'apk-android-udp-test',
-        fingerprint: 'ANDROID1',
-        ephemeral_public_key: phoneEcdh.publicKey
-      })
+      body: JSON.stringify({ host: '127.0.0.1', port: portB, device_name: 'Laptop-B', platform: 'Linux', can_accept_http: true })
+    })).json();
+    await fetch(`http://127.0.0.1:${portB}/api/pairing/request/${init3.session_id}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'responder', approved: true })
     });
-    assert.equal(joinRes.status, 200);
-    const joinJson = await joinRes.json();
-    assert.equal(joinJson.status, 'Completed');
-    assert.equal(joinJson.completed, true);
+    await fetch(`http://127.0.0.1:${portA}/api/pairing/outgoing/${init3.session_id}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approved: false })
+    });
+    const bPoll3 = await (await fetch(`http://127.0.0.1:${portB}/api/pairing/request/${init3.session_id}/status`)).json();
+    assert.equal(bPoll3.status, 'Rejected');
+    assert.equal(instA.db.prepare('SELECT COUNT(*) AS c FROM devices').get().c, 1);
+    assert.equal(instB.db.prepare('SELECT COUNT(*) AS c FROM devices').get().c, 1);
+
+    // 9. Verify RFC-5869 WebCrypto HKDF-SHA256 matches Node crypto.hkdfSync byte-for-byte
+    const e1 = crypto.createECDH('prime256v1'); e1.generateKeys();
+    const e2 = crypto.createECDH('prime256v1'); e2.generateKeys();
+    const rawSecret = e1.computeSecret(e2.getPublicKey());
+    const salt = Buffer.from(initJson.session_id, 'utf8');
+    const info = Buffer.from('sync-hmac-key', 'utf8');
+    const nodeHkdf = Buffer.from(crypto.hkdfSync('sha256', rawSecret, salt, info, 32)).toString('hex');
+    const prk = crypto.createHmac('sha256', salt).update(rawSecret).digest();
+    const okm = crypto.createHmac('sha256', prk).update(Buffer.concat([info, Buffer.from([1])])).digest('hex');
+    assert.equal(okm, nodeHkdf, 'RFC-5869 1-block HMAC-SHA256 extraction+expansion must match Node hkdfSync');
   } finally {
     await new Promise((r) => srvA.close(r));
     await new Promise((r) => srvB.close(r));

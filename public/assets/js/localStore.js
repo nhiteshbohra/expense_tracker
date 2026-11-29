@@ -220,6 +220,82 @@ function notifyPeerRevokeAndCleanup(target) {
   fetch(`${targetUrl}/api/devices/${encodeURIComponent(self.device_id)}/revoke`, { method: 'POST' }).catch(() => {});
 }
 
+const te = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+function bytesToHex(bytes) {
+  return Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || '').trim();
+  if (!clean || clean.length % 2 !== 0) return new Uint8Array(0);
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < clean.length; i += 2) {
+    out[i / 2] = parseInt(clean.slice(i, i + 2), 16) || 0;
+  }
+  return out;
+}
+
+async function sha256HexWebCrypto(text) {
+  const data = te.encode(String(text || ''));
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return bytesToHex(new Uint8Array(digest));
+}
+
+async function hmacSha256Bytes(keyBytes, msgBytes) {
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, msgBytes);
+  return new Uint8Array(sig);
+}
+
+async function deriveSharedSecretHexWebCrypto(privateKey, theirPubHex, sessionId) {
+  const remoteBytes = hexToBytes(theirPubHex);
+  const remoteKey = await crypto.subtle.importKey('raw', remoteBytes, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const rawSecret = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: remoteKey }, privateKey, 256));
+  const saltBytes = te.encode(String(sessionId || 'expensetracker-sync-v1'));
+  const infoBytes = te.encode('sync-hmac-key');
+  const prk = await hmacSha256Bytes(saltBytes, rawSecret);
+  const expandInput = new Uint8Array(infoBytes.length + 1);
+  expandInput.set(infoBytes, 0);
+  expandInput[infoBytes.length] = 0x01;
+  const okm = await hmacSha256Bytes(prk, expandInput);
+  return bytesToHex(okm);
+}
+
+async function verifySyncHmacWebCrypto(sharedSecretHex, { method, path, timestamp, nonce, bodyStr, signature }) {
+  if (!sharedSecretHex || !signature) return false;
+  const bodyHash = await sha256HexWebCrypto(bodyStr || '');
+  const message = `${String(method || 'POST').toUpperCase()}|${path}|${timestamp}|${nonce}|${bodyHash}`;
+  const sigBytes = await hmacSha256Bytes(hexToBytes(sharedSecretHex), te.encode(message));
+  return bytesToHex(sigBytes).toLowerCase() === String(signature).toLowerCase();
+}
+
+async function computeOpChecksumWebCrypto(op) {
+  const canonical = JSON.stringify({
+    operation_id: op.operation_id,
+    entity_type: op.entity_type,
+    entity_id: op.entity_id,
+    operation_type: op.operation_type,
+    origin_device_id: op.origin_device_id,
+    origin_sequence: op.origin_sequence,
+    schema_version: op.schema_version || 1,
+    base_revision: op.base_revision || 0,
+    changed_fields: op.changed_fields || [],
+    payload: op.payload || {},
+    created_at: op.created_at
+  });
+  return sha256HexWebCrypto(canonical);
+}
+
+async function formatVerificationCodeWebCrypto(sessionId) {
+  const hex = (await sha256HexWebCrypto(sessionId)).slice(0, 8);
+  const num = parseInt(hex, 16) % 1000000;
+  const padded = String(num).padStart(6, '0');
+  return `${padded.slice(0, 3)} ${padded.slice(3)}`;
+}
+
 export const localStore = {
   getSummary: (params = {}) => computeSummary(load(), params),
   getTransactions: (params = {}) => {
@@ -258,7 +334,8 @@ export const localStore = {
   },
   createTransaction: (payload) => {
     const db = load();
-    const row = { id: ++db.nextId, currency: 'INR', ...payload, amount: toPaise(payload.amount) / 100 };
+    const uuid = payload.uuid || ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `txn-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
+    const row = { id: ++db.nextId, uuid, currency: 'INR', ...payload, amount: toPaise(payload.amount) / 100 };
     db.transactions.unshift(row);
     save(db);
     return row;
@@ -709,24 +786,14 @@ export const localStore = {
     return found;
   },
   _outgoingPairs: {},
+  _incomingPairs: {},
   initiatePairing: async (peer) => {
     const host = String(peer?.host || '').trim();
     const port = Number(peer?.port) || 18473;
     if (!host) throw new Error('Target device IP is required');
     const self = localStore.getCurrentDevice();
-    let ephPubHex = '';
-    let keyPair = null;
-    try {
-      if (typeof crypto !== 'undefined' && crypto.subtle) {
-        keyPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
-        const raw = new Uint8Array(await crypto.subtle.exportKey('raw', keyPair.publicKey));
-        ephPubHex = Array.from(raw).map((b) => b.toString(16).padStart(2, '0')).join('');
-      }
-    } catch {}
-    if (!ephPubHex) {
-      throw new Error('Secure ECDH key generation unavailable on this device');
-    }
 
+    // Deferred-key protocol: send ONLY identity metadata (NO ECDH key until BOTH Allow!)
     const res = await fetch(`http://${host}:${port}/api/pairing/request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -734,64 +801,83 @@ export const localStore = {
         device_id: self.device_id,
         device_name: self.device_name,
         platform: self.platform,
-        public_key: `apk-${self.device_id}`,
         fingerprint: self.fingerprint,
-        ephemeral_public_key: ephPubHex,
         host: (self.lan_ips && self.lan_ips[0]) || null,
-        port: 0
+        port: self.port || 18473
       })
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.session_id) {
-      throw new Error(json.error || `Could not reach ${peer?.device_name || host}`);
+      throw new Error(json.error || `Could not reach ${peer?.device_name || host} on port ${port}`);
     }
-    localStore._outgoingPairs[json.session_id] = { host, port, keyPair, targetName: peer?.device_name || host };
+    localStore._outgoingPairs[json.session_id] = {
+      host,
+      port,
+      targetName: peer?.device_name || host,
+      initiatorApproved: false,
+      keyPair: null,
+      inFlightExchange: null
+    };
     return {
       mode: 'http',
       status: 'Pending',
       session_id: json.session_id,
       verification_code: json.verification_code,
       expires_at: json.expires_at,
+      initiator_approved: false,
+      responder_approved: false,
       target_name: peer?.device_name || host,
-      target_platform: peer?.platform || 'Desktop',
+      target_platform: peer?.platform || 'Device',
       host,
       port
     };
   },
-  pollOutgoingPairing: async (sessionId) => {
-    const tracked = localStore._outgoingPairs[sessionId];
-    if (!tracked) return { status: 'Expired', session_id: sessionId };
-    const { host, port, keyPair } = tracked;
-    const baseUrl = `http://${host}:${port}`;
-    const res = await fetch(`${baseUrl}/api/pairing/request/${encodeURIComponent(sessionId)}/status`);
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json.error || 'Failed to check pairing status');
+  _executeLocalInitiatorKeyExchange: async (sessionId, tracked) => {
+    if (tracked.inFlightExchange) return tracked.inFlightExchange;
+    tracked.inFlightExchange = (async () => {
+      if (typeof crypto === 'undefined' || !crypto.subtle) {
+        throw new Error('Secure ECDH key generation unavailable on this device');
+      }
+      const keyPair = tracked.keyPair || await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+      tracked.keyPair = keyPair;
+      const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', keyPair.publicKey));
+      const ephPubHex = bytesToHex(rawPub);
+      const self = localStore.getCurrentDevice();
+      const baseUrl = `http://${tracked.host}:${tracked.port}`;
 
-    if (json.status === 'Completed' && json.device) {
-      let sharedSecretHex = '';
-      try {
-        if (keyPair && json.ephemeral_public_key && typeof crypto !== 'undefined' && crypto.subtle) {
-          const hex = String(json.ephemeral_public_key);
-          const remoteBytes = new Uint8Array(hex.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
-          const remoteKey = await crypto.subtle.importKey('raw', remoteBytes, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
-          const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: remoteKey }, keyPair.privateKey, 256);
-          sharedSecretHex = Array.from(new Uint8Array(bits)).map((b) => b.toString(16).padStart(2, '0')).join('');
-        }
-      } catch {}
+      const res = await fetch(`${baseUrl}/api/pairing/request/${encodeURIComponent(sessionId)}/exchange`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          device_id: self.device_id,
+          device_name: self.device_name,
+          platform: self.platform,
+          public_key: `apk-${self.device_id}`,
+          fingerprint: self.fingerprint,
+          ephemeral_public_key: ephPubHex,
+          host: (self.lan_ips && self.lan_ips[0]) || null,
+          port: self.port || 18473
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ephemeral_public_key || !json.device) {
+        throw new Error(json.error || 'Key exchange failed');
+      }
 
+      const sharedSecretHex = await deriveSharedSecretHexWebCrypto(keyPair.privateKey, json.ephemeral_public_key, sessionId);
       delete localStore._outgoingPairs[sessionId];
       localStorage.setItem('mm_server_url', baseUrl);
       const db = load();
-      const peerId = json.device.device_id || `peer-${host}`;
+      const peerId = json.device.device_id || `peer-${tracked.host}`;
       const existing = (db.devices || []).find((d) => d.device_id === peerId);
       const pairedPeer = {
         device_id: peerId,
-        device_name: json.device.device_name || tracked.targetName || `PC (${host})`,
+        device_name: json.device.device_name || tracked.targetName || `Device (${tracked.host})`,
         platform: json.device.platform || 'Desktop',
         fingerprint: json.device.fingerprint || 'LAN',
         shared_secret: sharedSecretHex,
-        host,
-        port,
+        host: tracked.host,
+        port: tracked.port,
         status: 'Paired',
         last_sync_at: null
       };
@@ -800,24 +886,114 @@ export const localStore = {
         : [...(db.devices || []), pairedPeer];
       save(db);
       return { status: 'Completed', session_id: sessionId, device: pairedPeer };
+    })();
+    return tracked.inFlightExchange;
+  },
+  decideOutgoingPairing: async (sessionId, approved) => {
+    const tracked = localStore._outgoingPairs[sessionId];
+    if (!tracked) return { status: 'Expired', session_id: sessionId };
+    const baseUrl = `http://${tracked.host}:${tracked.port}`;
+    const res = await fetch(`${baseUrl}/api/pairing/request/${encodeURIComponent(sessionId)}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'initiator', approved: Boolean(approved) })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!approved || json.status === 'Rejected' || json.status === 'Expired') {
+      delete localStore._outgoingPairs[sessionId];
+      return { status: json.status || 'Rejected', session_id: sessionId };
     }
+    tracked.initiatorApproved = true;
+    if (json.status === 'Approved') {
+      return localStore._executeLocalInitiatorKeyExchange(sessionId, tracked);
+    }
+    return {
+      status: 'Pending',
+      session_id: sessionId,
+      initiator_approved: true,
+      responder_approved: Boolean(json.local_approved)
+    };
+  },
+  pollOutgoingPairing: async (sessionId) => {
+    const tracked = localStore._outgoingPairs[sessionId];
+    if (!tracked) return { status: 'Expired', session_id: sessionId };
+    const baseUrl = `http://${tracked.host}:${tracked.port}`;
+    const res = await fetch(`${baseUrl}/api/pairing/request/${encodeURIComponent(sessionId)}/status`);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || 'Failed to check pairing status');
 
     if (json.status === 'Rejected' || json.status === 'Expired') {
       delete localStore._outgoingPairs[sessionId];
+      return { status: json.status, session_id: sessionId };
     }
-    return json;
+    if (json.status === 'Approved' && tracked.initiatorApproved) {
+      return localStore._executeLocalInitiatorKeyExchange(sessionId, tracked);
+    }
+    return {
+      status: 'Pending',
+      session_id: sessionId,
+      initiator_approved: Boolean(tracked.initiatorApproved),
+      responder_approved: Boolean(json.local_approved)
+    };
+  },
+  listPendingIncomingRequests: () => {
+    const now = Date.now();
+    const out = [];
+    for (const [sid, s] of Object.entries(localStore._incomingPairs)) {
+      if (s.expiresAtMs < now || s.status !== 'Pending') {
+        if (s.expiresAtMs < now) delete localStore._incomingPairs[sid];
+        continue;
+      }
+      if (!s.local_approved) {
+        out.push({
+          session_id: s.session_id,
+          verification_code: s.verification_code,
+          ...s.remote,
+          expires_at: new Date(s.expiresAtMs).toISOString()
+        });
+      }
+    }
+    return out;
+  },
+  pollIncomingPairingStatus: (req) => {
+    const sess = req && localStore._incomingPairs[req.session_id];
+    if (!sess) return { status: 'Expired', session_id: req?.session_id };
+    return {
+      status: sess.status,
+      session_id: sess.session_id,
+      local_approved: sess.local_approved,
+      remote_approved: sess.remote_approved,
+      device: sess.paired_device || null
+    };
   },
   acceptIncomingPairing: async (req) => {
-    if (!req || !req.host || !req.port || !req.session_id || !req.pairing_token) {
-      throw new Error('Invalid incoming pairing request');
+    const sess = req && localStore._incomingPairs[req.session_id];
+    if (!sess || sess.status !== 'Pending') throw new Error('Pairing request expired or cancelled');
+    if (typeof crypto === 'undefined' || !crypto.subtle) {
+      throw new Error('Secure ECDH key generation unavailable');
     }
-    return localStore.joinRemotePairing(req);
+    const keyPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', keyPair.publicKey));
+    sess.keyPair = keyPair;
+    sess.myPubHex = bytesToHex(rawPub);
+    sess.local_approved = 1;
+    const bothApproved = sess.local_approved === 1 && sess.remote_approved === 1;
+    return {
+      session_id: sess.session_id,
+      status: bothApproved ? 'Approved' : 'Pending',
+      both_approved: bothApproved,
+      local_approved: 1,
+      remote_approved: sess.remote_approved
+    };
   },
-  declineIncomingPairing: async (req) => {
-    if (req && req.host && req.port && req.session_id) {
-      await fetch(`http://${req.host}:${req.port}/api/pairing/${encodeURIComponent(req.session_id)}/reject`, {
-        method: 'POST'
-      }).catch(() => {});
+  declineIncomingPairing: (req) => {
+    const sess = req && localStore._incomingPairs[req.session_id];
+    if (sess) {
+      sess.status = 'Rejected';
+      sess.local_approved = 0;
+      sess.remote_approved = 0;
+      sess.keyPair = null;
+      sess.myPubHex = '';
     }
     return { status: 'Rejected' };
   },
@@ -834,6 +1010,7 @@ export const localStore = {
       save(db);
     }
     let lanIps = [];
+    let httpPort = 18473;
     try {
       if (typeof window !== 'undefined' && window.RupeeTrackDiscovery) {
         if (typeof window.RupeeTrackDiscovery.setLocalDevice === 'function') {
@@ -842,9 +1019,12 @@ export const localStore = {
         if (typeof window.RupeeTrackDiscovery.getLocalIps === 'function') {
           lanIps = JSON.parse(window.RupeeTrackDiscovery.getLocalIps() || '[]');
         }
+        if (typeof window.RupeeTrackDiscovery.getHttpPort === 'function') {
+          httpPort = Number(window.RupeeTrackDiscovery.getHttpPort()) || 18473;
+        }
       }
     } catch {}
-    return { ...db.selfDevice, lan_ips: lanIps, port: 0 };
+    return { ...db.selfDevice, lan_ips: lanIps, port: httpPort, can_accept_http: true };
   },
   renameCurrentDevice: (device_name) => {
     const db = load();
@@ -893,95 +1073,323 @@ export const localStore = {
     notifyPeerRevokeAndCleanup(target);
     return { ok: true };
   },
-  createPairing: () => {
-    const self = localStore.getCurrentDevice();
-    const session_id = `pair-${Date.now()}`;
-    const pairing_token = Math.random().toString(36).slice(2, 10).toUpperCase();
-    let netHost = '0.0.0.0';
-    let netPort = 18473;
-    try {
-      const saved = localStorage.getItem('mm_server_url');
-      if (saved) {
-        const u = new URL(saved);
-        netHost = u.hostname;
-        netPort = Number(u.port) || 18473;
-      }
-    } catch {}
-    const qr_payload = {
-      session_id,
-      pairing_token,
-      device_id: self.device_id,
-      device_name: self.device_name,
-      platform: self.platform,
-      fingerprint: self.fingerprint,
-      host: netHost,
-      port: netPort
-    };
-    return {
-      session_id,
-      pairing_token,
-      qr_payload,
-      qr_json: JSON.stringify(qr_payload, null, 2),
-      expires_at: new Date(Date.now() + 5 * 60000).toISOString()
-    };
-  },
-  approvePairing: () => ({ status: 'Paired' }),
-  rejectPairing: () => ({ status: 'Rejected' }),
-  joinRemotePairing: async (qr_payload) => {
-    if (!qr_payload || !qr_payload.host || !qr_payload.port) {
-      throw new Error('QR payload must include host and port');
+  handleNativeHttpRequest: async ({ method, path, headers = {}, body = '' }) => {
+    const cleanPath = String(path || '/').split('?')[0];
+    const queryStr = String(path || '').includes('?') ? String(path).split('?')[1] : '';
+    let jsonBody = {};
+    if (body && typeof body === 'string' && body.trim().startsWith('{')) {
+      try { jsonBody = JSON.parse(body); } catch {}
     }
-    const targetHost = qr_payload.host;
-    const targetPort = qr_payload.port;
-    const self = localStore.getCurrentDevice();
-    const baseUrl = `http://${targetHost}:${targetPort}`;
-    let ephPubHex = qr_payload.ephemeral_public_key || '';
-    try {
-      if (typeof crypto !== 'undefined' && crypto.subtle) {
-        const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
-        const raw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
-        ephPubHex = Array.from(raw).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+    if (method === 'GET' && cleanPath === '/api/devices/self') {
+      return { status: 200, body: localStore.getCurrentDevice() };
+    }
+    if (method === 'GET' && cleanPath === '/api/health') {
+      return { status: 200, body: { ok: true, platform: 'Android', port: localStore.getCurrentDevice().port || 18473 } };
+    }
+
+    // 1. Incoming Pairing Alert (NO key sent yet)
+    if (method === 'POST' && cleanPath === '/api/pairing/request') {
+      const self = localStore.getCurrentDevice();
+      if (!jsonBody.device_id) return { status: 400, body: { ok: false, error: 'device_id is required' } };
+      if (jsonBody.device_id === self.device_id) return { status: 400, body: { ok: false, error: 'Cannot pair with self' } };
+
+      const sessionId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `pair-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+      const verificationCode = await formatVerificationCodeWebCrypto(sessionId);
+      const remoteHost = jsonBody.host || headers._remote_ip || '';
+      const remotePort = Number(jsonBody.port) || 18473;
+      const remoteInfo = {
+        device_id: jsonBody.device_id,
+        device_name: jsonBody.device_name || 'Nearby Device',
+        platform: jsonBody.platform || 'Desktop',
+        fingerprint: jsonBody.fingerprint || 'LAN',
+        host: remoteHost,
+        port: remotePort
+      };
+      localStore._incomingPairs[sessionId] = {
+        session_id: sessionId,
+        verification_code: verificationCode,
+        remote: remoteInfo,
+        local_approved: 0,
+        remote_approved: 0,
+        status: 'Pending',
+        keyPair: null,
+        myPubHex: '',
+        paired_device: null,
+        expiresAtMs: Date.now() + 2 * 60 * 1000
+      };
+      if (typeof window.__onIncomingPairRequest === 'function') {
+        setTimeout(() => window.__onIncomingPairRequest({ session_id: sessionId, verification_code: verificationCode, ...remoteInfo }), 10);
       }
-    } catch {}
+      return { status: 201, body: { session_id: sessionId, verification_code: verificationCode, status: 'Pending', remote: remoteInfo } };
+    }
 
-    const res = await fetch(`${baseUrl}/api/pairing/join`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        session_id: qr_payload.session_id,
-        pairing_token: qr_payload.pairing_token,
-        device_id: self.device_id,
-        device_name: self.device_name,
-        platform: self.platform,
-        public_key: `apk-${self.device_id}`,
-        fingerprint: self.fingerprint,
-        ephemeral_public_key: ephPubHex,
-        host: null,
-        port: null
-      })
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || 'Pairing failed');
+    const statusMatch = cleanPath.match(/^\/api\/pairing\/request\/([^/]+)\/status$/);
+    if (method === 'GET' && statusMatch) {
+      const sid = decodeURIComponent(statusMatch[1]);
+      const sess = localStore._incomingPairs[sid];
+      if (!sess) return { status: 404, body: { ok: false, error: 'Pairing session not found' } };
+      if (sess.status === 'Pending' && sess.expiresAtMs < Date.now()) {
+        sess.status = 'Expired';
+        return { status: 200, body: { session_id: sid, status: 'Expired' } };
+      }
+      if (sess.status === 'Pending' && sess.local_approved === 1 && sess.remote_approved === 1) {
+        return {
+          status: 200,
+          body: { session_id: sid, status: 'Approved', both_approved: true, local_approved: 1, remote_approved: 1, verification_code: sess.verification_code }
+        };
+      }
+      return {
+        status: 200,
+        body: { session_id: sid, status: sess.status, local_approved: sess.local_approved, remote_approved: sess.remote_approved, verification_code: sess.verification_code }
+      };
+    }
 
-    localStorage.setItem('mm_server_url', baseUrl);
-    const db = load();
-    const peerId = qr_payload.device_id || `peer-${targetHost}`;
-    const existing = (db.devices || []).find((d) => d.device_id === peerId);
-    const peer = {
-      device_id: peerId,
-      device_name: qr_payload.device_name || `PC (${targetHost})`,
-      platform: qr_payload.platform || 'Windows',
-      fingerprint: qr_payload.fingerprint || 'LAN',
-      host: targetHost,
-      port: targetPort,
-      status: 'Paired',
-      last_sync_at: null
+    const decMatch = cleanPath.match(/^\/api\/pairing\/request\/([^/]+)\/decision$/);
+    if (method === 'POST' && decMatch) {
+      const sid = decodeURIComponent(decMatch[1]);
+      const sess = localStore._incomingPairs[sid];
+      if (!sess) return { status: 404, body: { ok: false, error: 'Pairing session not found' } };
+      if (!jsonBody.approved) {
+        sess.status = 'Rejected';
+        sess.local_approved = 0;
+        sess.remote_approved = 0;
+        sess.keyPair = null;
+        sess.myPubHex = '';
+        if (typeof window.__onOutgoingPairEvent === 'function') {
+          window.__onOutgoingPairEvent('pairing_rejected', { session_id: sid, status: 'Rejected' });
+        }
+        return { status: 200, body: { session_id: sid, status: 'Rejected' } };
+      }
+      if (jsonBody.role === 'initiator') sess.remote_approved = 1;
+      else sess.local_approved = 1;
+      const bothApproved = sess.local_approved === 1 && sess.remote_approved === 1;
+      return {
+        status: 200,
+        body: {
+          session_id: sid,
+          status: bothApproved ? 'Approved' : 'Pending',
+          both_approved: bothApproved,
+          local_approved: sess.local_approved,
+          remote_approved: sess.remote_approved
+        }
+      };
+    }
+
+    const exchMatch = cleanPath.match(/^\/api\/pairing\/request\/([^/]+)\/exchange$/);
+    if (method === 'POST' && exchMatch) {
+      const sid = decodeURIComponent(exchMatch[1]);
+      const sess = localStore._incomingPairs[sid];
+      if (!sess) return { status: 404, body: { ok: false, error: 'Pairing session not found' } };
+      if (sess.status !== 'Pending') return { status: 409, body: { ok: false, error: `Pairing session is ${sess.status}` } };
+      if (sess.local_approved !== 1 || sess.remote_approved !== 1) {
+        return { status: 403, body: { ok: false, error: 'Both devices must click Allow before keys are shared' } };
+      }
+      if (!jsonBody.ephemeral_public_key) return { status: 400, body: { ok: false, error: 'ephemeral_public_key is required' } };
+      if (!sess.keyPair) {
+        sess.keyPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+        sess.myPubHex = bytesToHex(new Uint8Array(await crypto.subtle.exportKey('raw', sess.keyPair.publicKey)));
+      }
+      const sharedSecretHex = await deriveSharedSecretHexWebCrypto(sess.keyPair.privateKey, jsonBody.ephemeral_public_key, sid);
+      const db = load();
+      const peerId = jsonBody.device_id || sess.remote.device_id;
+      const peerRecord = {
+        device_id: peerId,
+        device_name: jsonBody.device_name || sess.remote.device_name,
+        platform: jsonBody.platform || sess.remote.platform,
+        fingerprint: jsonBody.fingerprint || sess.remote.fingerprint,
+        shared_secret: sharedSecretHex,
+        host: jsonBody.host || sess.remote.host || headers._remote_ip || '',
+        port: Number(jsonBody.port) || sess.remote.port || 18473,
+        status: 'Paired',
+        last_sync_at: null
+      };
+      const exists = (db.devices || []).find((d) => d.device_id === peerId);
+      db.devices = exists ? db.devices.map((d) => (d.device_id === peerId ? { ...d, ...peerRecord } : d)) : [...(db.devices || []), peerRecord];
+      save(db);
+      sess.status = 'Completed';
+      sess.paired_device = peerRecord;
+      const self = localStore.getCurrentDevice();
+      if (typeof window.__onOutgoingPairEvent === 'function') {
+        window.__onOutgoingPairEvent('pairing_approved', { session_id: sid, status: 'Completed', device: peerRecord });
+      }
+      return {
+        status: 200,
+        body: {
+          status: 'Completed',
+          session_id: sid,
+          ephemeral_public_key: sess.myPubHex,
+          peer_device: peerRecord,
+          device: {
+            device_id: self.device_id,
+            device_name: self.device_name,
+            platform: self.platform,
+            public_key: `apk-${self.device_id}`,
+            fingerprint: self.fingerprint
+          }
+        }
+      };
+    }
+
+    const revMatch = cleanPath.match(/^\/api\/devices\/([^/]+)\/revoke$/);
+    if (method === 'POST' && revMatch) {
+      const devId = decodeURIComponent(revMatch[1]);
+      const db = load();
+      db.devices = (db.devices || []).map((d) => (d.device_id === devId ? { ...d, status: 'Revoked' } : d));
+      save(db);
+      return { status: 200, body: { ok: true } };
+    }
+
+    // Authenticated sync helper for Desktop/Android peers hitting this phone on port 18473
+    const authenticateSync = async () => {
+      const devId = headers['x-device-id'];
+      const ts = headers['x-timestamp'];
+      const nonce = headers['x-nonce'];
+      const sig = headers['x-signature'];
+      const db = load();
+      const peer = (db.devices || []).find((d) => d.device_id === devId);
+      if (!peer) return { err: { status: 403, body: { ok: false, error: 'Unknown or unpaired device' } } };
+      if (peer.status !== 'Paired') return { err: { status: 403, body: { ok: false, error: `Device is ${peer.status}` } } };
+      const ok = await verifySyncHmacWebCrypto(peer.shared_secret, { method, path, timestamp: ts, nonce, bodyStr: body || '', signature: sig });
+      if (!ok) return { err: { status: 401, body: { ok: false, error: 'Invalid sync encryption signature' } } };
+      return { peer, db };
     };
-    db.devices = existing
-      ? db.devices.map((d) => (d.device_id === peerId ? { ...d, ...peer } : d))
-      : [...(db.devices || []), peer];
-    save(db);
-    return { status: 'Paired', device: peer, remote_session: json };
+
+    if (method === 'POST' && cleanPath === '/api/sync/handshake') {
+      const auth = await authenticateSync();
+      if (auth.err) return auth.err;
+      const self = localStore.getCurrentDevice();
+      const maxSeq = (auth.db.transactions || []).reduce((m, t) => Math.max(m, Number(t._seq) || 0), 0);
+      const vector = maxSeq > 0 ? { [self.device_id]: maxSeq } : {};
+      return { status: 200, body: { ok: true, protocol_version: 1, device_id: self.device_id, vector } };
+    }
+
+    if (method === 'POST' && cleanPath === '/api/sync/pull') {
+      const auth = await authenticateSync();
+      if (auth.err) return auth.err;
+      const self = localStore.getCurrentDevice();
+      const db = auth.db;
+      const remoteVector = jsonBody.vector || {};
+      const knownSeq = Number(remoteVector[self.device_id] || 0);
+      let nextSeq = db.nextSeq || 1;
+      let changed = false;
+      const ops = [];
+      for (const t of db.transactions || []) {
+        if (t._synced) continue;
+        if (!t.uuid) {
+          t.uuid = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `txn-${t.id}`;
+          changed = true;
+        }
+        if (!t._seq) {
+          t._seq = nextSeq++;
+          changed = true;
+        }
+        if (t._seq > knownSeq) {
+          const op = {
+            operation_id: `op-${self.device_id}-${t._seq}`,
+            entity_type: 'transaction',
+            entity_id: t.uuid,
+            operation_type: 'CREATE',
+            origin_device_id: self.device_id,
+            origin_sequence: t._seq,
+            schema_version: 1,
+            base_revision: 0,
+            changed_fields: ['date', 'type', 'category', 'amount', 'currency', 'memo', 'notes', 'fee', 'wallet', 'transfer_wallet'],
+            payload: {
+              uuid: t.uuid,
+              date: t.date,
+              type: t.type,
+              category: t.category,
+              amount: t.amount,
+              amount_paise: toPaise(t.amount),
+              currency: t.currency || 'INR',
+              memo: t.memo || '',
+              notes: t.notes || '',
+              fee: t.fee || 0,
+              wallet: t.wallet || 'UPI',
+              transfer_wallet: t.transfer_wallet || null,
+              revision: 1
+            },
+            created_at: t.date || new Date().toISOString()
+          };
+          op.checksum = await computeOpChecksumWebCrypto(op);
+          ops.push(op);
+        }
+      }
+      if (changed) {
+        db.nextSeq = nextSeq;
+        save(db);
+      }
+      return { status: 200, body: { ok: true, operations: ops.slice(0, Number(jsonBody.limit) || 100) } };
+    }
+
+    if (method === 'POST' && cleanPath === '/api/sync/push') {
+      const auth = await authenticateSync();
+      if (auth.err) return auth.err;
+      const db = auth.db;
+      const ops = Array.isArray(jsonBody.operations) ? jsonBody.operations : [];
+      const seenOps = new Set(db.seenOpIds || []);
+      let applied = 0;
+      for (const op of ops) {
+        if (!op || !op.operation_id || seenOps.has(op.operation_id)) continue;
+        seenOps.add(op.operation_id);
+        if (op.entity_type === 'transaction' && op.payload) {
+          const p = op.payload;
+          const idx = (db.transactions || []).findIndex((x) => x.uuid && x.uuid === op.entity_id);
+          if (op.operation_type === 'DELETE' && idx !== -1) {
+            db.transactions.splice(idx, 1);
+            applied += 1;
+          } else if (op.operation_type === 'UPDATE' && idx !== -1) {
+            db.transactions[idx] = { ...db.transactions[idx], ...p, uuid: op.entity_id, _synced: true };
+            applied += 1;
+          } else if (idx === -1 && op.operation_type !== 'DELETE') {
+            db.transactions.unshift({
+              id: ++db.nextId,
+              uuid: op.entity_id,
+              date: p.date,
+              type: p.type,
+              category: p.category,
+              amount: p.amount_paise !== undefined ? p.amount_paise / 100 : Number(p.amount || 0),
+              currency: p.currency || 'INR',
+              memo: p.memo || '',
+              notes: p.notes || '',
+              fee: p.fee || 0,
+              wallet: p.wallet || 'UPI',
+              transfer_wallet: p.transfer_wallet || null,
+              _synced: true
+            });
+            applied += 1;
+          }
+        }
+      }
+      db.seenOpIds = Array.from(seenOps).slice(-2000);
+      const now = new Date().toISOString();
+      db.devices = (db.devices || []).map((d) => (d.device_id === auth.peer.device_id ? { ...d, last_sync_at: now, last_seen_at: now } : d));
+      save(db);
+      return { status: 200, body: { ok: true, applied, conflictsCreated: 0 } };
+    }
+
+    // Phone <-> Phone transaction sync endpoints (also work with GET/POST /api/transactions)
+    if (method === 'GET' && cleanPath === '/api/transactions') {
+      const qs = new URLSearchParams(queryStr);
+      return { status: 200, body: localStore.getTransactions({ limit: Number(qs.get('limit')) || 2000 }) };
+    }
+    if (method === 'POST' && cleanPath === '/api/transactions') {
+      return { status: 201, body: localStore.createTransaction(jsonBody) };
+    }
+    if (method === 'GET' && cleanPath === '/api/wallets') {
+      return { status: 200, body: localStore.getWallets() };
+    }
+    if (method === 'GET' && cleanPath === '/api/categories') {
+      return { status: 200, body: localStore.getCategories() };
+    }
+    if (method === 'POST' && cleanPath === '/api/sync/client-ack') {
+      return { status: 200, body: { ok: true, synced_at: new Date().toISOString() } };
+    }
+
+    return { status: 404, body: { ok: false, error: 'Endpoint not found on Android peer' } };
   },
   syncPeer: async (id) => {
     const db = load();
@@ -1006,7 +1414,7 @@ export const localStore = {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 1500);
       try {
-        const h = await fetch(`${url}/api/health`, { signal: ctrl.signal });
+        const res = await fetch(`http://${c.host}:${c.port}/api/health`, { signal: ctrl.signal });
         clearTimeout(timer);
         if (h.ok) {
           baseUrl = url;
@@ -1253,3 +1661,20 @@ export const localStore = {
     return { ok: true, periodKey, restoredCount: (arch.transactions || []).length };
   }
 };
+
+if (typeof window !== 'undefined' && window.RupeeTrackHttp) {
+  window.__handleNativeHttpRequest = async (req) => {
+    try {
+      const result = await localStore.handleNativeHttpRequest(req || {});
+      window.RupeeTrackHttp.respond(req.reqId, result.status || 200, JSON.stringify(result.body ?? {}));
+    } catch (err) {
+      try {
+        window.RupeeTrackHttp.respond(req.reqId, 500, JSON.stringify({ ok: false, error: err?.message || 'Android HTTP error' }));
+      } catch {}
+    }
+  };
+  try {
+    localStore.getCurrentDevice();
+    window.RupeeTrackHttp.setReady(true);
+  } catch {}
+}

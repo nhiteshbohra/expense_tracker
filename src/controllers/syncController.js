@@ -5,7 +5,7 @@ const pairingService = require('../services/pairingService');
 const syncEngineService = require('../services/syncEngineService');
 const operationLogService = require('../services/operationLogService');
 const backupService = require('../services/backupService');
-const { getLocalLanInterfaces, scanLanPeers, sendUdpUnicastBurst } = require('../services/discoveryService');
+const { getLocalLanInterfaces, scanLanPeers } = require('../services/discoveryService');
 
 function createSyncController({ db, sseService }) {
   const outgoingSessions = new Map();
@@ -138,11 +138,81 @@ function createSyncController({ db, sseService }) {
     res.json(pairingService.getPairingRequestStatus(db, req.params.sessionId));
   });
 
+  const decideIncomingPairing = asyncHandler((req, res) => {
+    const { role = 'responder', approved } = req.body || {};
+    const result = pairingService.recordSessionDecision(db, req.params.sessionId, {
+      role: role === 'initiator' ? 'initiator' : 'responder',
+      approved: Boolean(approved)
+    });
+    if (result.status === 'Rejected' || result.status === 'Expired') {
+      sseService.broadcast('pairing_rejected', result);
+    } else {
+      sseService.broadcast('pairing_updated', result);
+    }
+    res.json(result);
+  });
+
+  const exchangePairingKeys = asyncHandler((req, res) => {
+    const result = pairingService.exchangeSessionKeys(db, req.params.sessionId, req.body || {});
+    sseService.broadcast('pairing_approved', {
+      session_id: req.params.sessionId,
+      status: 'Completed',
+      device: result.peer_device
+    });
+    sseService.broadcast('pairing_completed', result.peer_device);
+    res.json(result);
+  });
+
+  async function executeInitiatorKeyExchange(sessionId, tracked) {
+    if (tracked.inFlightExchange) return tracked.inFlightExchange;
+    tracked.inFlightExchange = (async () => {
+      const { generateEphemeralEcdh } = require('../services/cryptoService');
+      const identity = pairingService.getLocalIdentity(db);
+      const ecdh = generateEphemeralEcdh();
+
+      const resp = await fetch(`http://${tracked.host}:${tracked.port}/api/pairing/request/${encodeURIComponent(sessionId)}/exchange`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          device_id: identity.device_id,
+          device_name: identity.device_name,
+          platform: identity.platform,
+          public_key: identity.public_key,
+          fingerprint: identity.fingerprint,
+          ephemeral_public_key: ecdh.publicKey,
+          host: tracked.myHost,
+          port: tracked.myPort
+        })
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok || !json.ephemeral_public_key || !json.device) {
+        const err = new Error(json.error || 'Key exchange failed');
+        err.statusCode = resp.status || 400;
+        throw err;
+      }
+
+      const device = pairingService.completeScannerPairing(db, {
+        session_id: sessionId,
+        qr_payload: {
+          ...json.device,
+          ephemeral_public_key: json.ephemeral_public_key,
+          host: tracked.host,
+          port: tracked.port
+        },
+        my_ephemeral_private_key: ecdh.privateKey
+      });
+      outgoingSessions.delete(sessionId);
+      sseService.broadcast('pairing_completed', device);
+      return { status: 'Completed', session_id: sessionId, device };
+    })();
+    return tracked.inFlightExchange;
+  }
+
   const initiatePairing = asyncHandler(async (req, res) => {
     pruneOutgoing();
-    const { host, port, device_name, platform, can_accept_http } = req.body || {};
+    const { host, port, device_name, platform } = req.body || {};
     const targetHost = String(host || '').trim();
-    const targetPort = Number(port) || 0;
+    const targetPort = Number(port) || 18473;
     const myHost = resolveLanIp();
     const myPort = Number(req.app.locals.servicePort || (req.socket && req.socket.localPort) || process.env.PORT || 18473);
 
@@ -150,30 +220,8 @@ function createSyncController({ db, sseService }) {
       return res.status(400).json({ ok: false, error: 'Target host is required', code: 'VALIDATION_ERROR' });
     }
 
-    // Mode A: Target is an Android phone (no HTTP listener) -> send live UDP pairing notification!
-    if (can_accept_http === false || targetPort <= 0) {
-      const out = pairingService.createOutgoingUdpPairing(db, { host: myHost, port: myPort });
-      sendUdpUnicastBurst(targetHost, {
-        type: 'pair_request',
-        ...out.payload
-      });
-      return res.status(201).json({
-        mode: 'udp',
-        status: 'Pending',
-        session_id: out.session_id,
-        verification_code: out.verification_code,
-        expires_at: out.expires_at,
-        target_name: device_name || targetHost,
-        target_platform: platform || 'Android',
-        host: targetHost
-      });
-    }
-
-    // Mode B: Target is a Desktop host -> POST /api/pairing/request so target pops up Accept/Decline notification!
-    const { generateEphemeralEcdh } = require('../services/cryptoService');
+    // Strict deferred-key flow: send ONLY identity metadata (NO ECDH keys until BOTH allow!)
     const identity = pairingService.getLocalIdentity(db);
-    const ecdh = generateEphemeralEcdh();
-
     const resp = await fetch(`http://${targetHost}:${targetPort}/api/pairing/request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -181,9 +229,7 @@ function createSyncController({ db, sseService }) {
         device_id: identity.device_id,
         device_name: identity.device_name,
         platform: identity.platform,
-        public_key: identity.public_key,
         fingerprint: identity.fingerprint,
-        ephemeral_public_key: ecdh.publicKey,
         host: myHost,
         port: myPort
       })
@@ -200,7 +246,10 @@ function createSyncController({ db, sseService }) {
     outgoingSessions.set(json.session_id, {
       host: targetHost,
       port: targetPort,
-      privateKey: ecdh.privateKey,
+      myHost,
+      myPort,
+      initiatorApproved: false,
+      inFlightExchange: null,
       expiresAtMs: Date.now() + 3 * 60 * 1000
     });
 
@@ -210,10 +259,50 @@ function createSyncController({ db, sseService }) {
       session_id: json.session_id,
       verification_code: json.verification_code,
       expires_at: json.expires_at,
+      initiator_approved: false,
+      responder_approved: false,
       target_name: device_name || targetHost,
-      target_platform: platform || 'Desktop',
+      target_platform: platform || 'Device',
       host: targetHost,
       port: targetPort
+    });
+  });
+
+  const decideOutgoingPairing = asyncHandler(async (req, res) => {
+    pruneOutgoing();
+    const sessionId = req.params.sessionId;
+    const { approved } = req.body || {};
+    const tracked = outgoingSessions.get(sessionId);
+    if (!tracked) {
+      return res.status(404).json({ ok: false, error: 'Pairing session expired or not found', code: 'PAIRING_NOT_FOUND' });
+    }
+
+    const resp = await fetch(`http://${tracked.host}:${tracked.port}/api/pairing/request/${encodeURIComponent(sessionId)}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'initiator', approved: Boolean(approved) })
+    });
+    const json = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return res.status(resp.status).json(json);
+    }
+
+    if (!approved || json.status === 'Rejected' || json.status === 'Expired') {
+      outgoingSessions.delete(sessionId);
+      return res.json({ status: json.status || 'Rejected', session_id: sessionId });
+    }
+
+    tracked.initiatorApproved = true;
+    if (json.status === 'Approved') {
+      const done = await executeInitiatorKeyExchange(sessionId, tracked);
+      return res.json(done);
+    }
+
+    res.json({
+      status: 'Pending',
+      session_id: sessionId,
+      initiator_approved: true,
+      responder_approved: Boolean(json.local_approved)
     });
   });
 
@@ -221,18 +310,8 @@ function createSyncController({ db, sseService }) {
     pruneOutgoing();
     const sessionId = req.params.sessionId;
     const tracked = outgoingSessions.get(sessionId);
-
-    // If not in outgoing HTTP map, check local DB (UDP Desktop -> Android flow)
     if (!tracked) {
-      const localStatus = pairingService.getPairingRequestStatus(db, sessionId);
-      if (localStatus.status === 'Completed') {
-        const sess = db.prepare('SELECT remote_device_id FROM pairing_sessions WHERE session_id = ?').get(sessionId);
-        const peer = sess && sess.remote_device_id
-          ? db.prepare('SELECT device_id, device_name, platform, fingerprint, host, port, status, paired_at FROM devices WHERE device_id = ?').get(sess.remote_device_id)
-          : null;
-        return res.json({ status: 'Completed', session_id: sessionId, device: peer });
-      }
-      return res.json(localStatus);
+      return res.json({ status: 'Expired', session_id: sessionId });
     }
 
     const resp = await fetch(`http://${tracked.host}:${tracked.port}/api/pairing/request/${encodeURIComponent(sessionId)}/status`);
@@ -241,26 +320,22 @@ function createSyncController({ db, sseService }) {
       return res.status(resp.status).json(json);
     }
 
-    if (json.status === 'Completed' && json.device && json.ephemeral_public_key) {
-      const device = pairingService.completeScannerPairing(db, {
-        session_id: sessionId,
-        qr_payload: {
-          ...json.device,
-          ephemeral_public_key: json.ephemeral_public_key,
-          host: tracked.host,
-          port: tracked.port
-        },
-        my_ephemeral_private_key: tracked.privateKey
-      });
-      outgoingSessions.delete(sessionId);
-      sseService.broadcast('pairing_completed', device);
-      return res.json({ status: 'Completed', session_id: sessionId, device });
-    }
-
     if (json.status === 'Rejected' || json.status === 'Expired') {
       outgoingSessions.delete(sessionId);
+      return res.json({ status: json.status, session_id: sessionId });
     }
-    res.json(json);
+
+    if (json.status === 'Approved' && tracked.initiatorApproved) {
+      const done = await executeInitiatorKeyExchange(sessionId, tracked);
+      return res.json(done);
+    }
+
+    res.json({
+      status: 'Pending',
+      session_id: sessionId,
+      initiator_approved: Boolean(tracked.initiatorApproved),
+      responder_approved: Boolean(json.local_approved)
+    });
   });
 
   const completeScannerPairing = asyncHandler((req, res) => {
@@ -556,7 +631,10 @@ function createSyncController({ db, sseService }) {
     receivePairingRequest,
     listPendingPairingRequests,
     getPairingRequestStatus,
+    decideIncomingPairing,
+    exchangePairingKeys,
     initiatePairing,
+    decideOutgoingPairing,
     pollOutgoingPairing,
     joinPairing,
     approvePairing,

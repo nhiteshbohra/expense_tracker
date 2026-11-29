@@ -359,22 +359,6 @@ export const api = {
         }),
   deleteDevice: (id) =>
     isCapacitorStandalone() ? localStore.deleteDevice(id) : rawFetch(`/api/devices/${id}`, { method: 'DELETE' }),
-  createPairing: (payload = {}) =>
-    isCapacitorStandalone()
-      ? Promise.resolve(localStore.createPairing(payload))
-      : rawFetch('/api/pairing/create', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        }),
-  approvePairing: (sessionId) =>
-    isCapacitorStandalone()
-      ? Promise.resolve(localStore.approvePairing(sessionId))
-      : rawFetch(`/api/pairing/${sessionId}/approve`, { method: 'POST' }),
-  rejectPairing: (sessionId) =>
-    isCapacitorStandalone()
-      ? Promise.resolve(localStore.rejectPairing(sessionId))
-      : rawFetch(`/api/pairing/${sessionId}/reject`, { method: 'POST' }),
   revokeDevice: (id) =>
     isCapacitorStandalone() ? localStore.revokeDevice(id) : rawFetch(`/api/devices/${id}/revoke`, { method: 'POST' }),
   pauseDevice: (id) =>
@@ -430,29 +414,42 @@ export const api = {
           body: JSON.stringify(peer),
           timeoutMs: 12000
         }),
+  decideOutgoingPairing: (sessionId, approved) =>
+    isCapacitorStandalone()
+      ? localStore.decideOutgoingPairing(sessionId, approved)
+      : rawFetch(`/api/pairing/outgoing/${encodeURIComponent(sessionId)}/decision`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ approved: Boolean(approved) }),
+          timeoutMs: 12000
+        }),
   pollOutgoingPairing: (sessionId) =>
     isCapacitorStandalone()
       ? localStore.pollOutgoingPairing(sessionId)
       : rawFetch(`/api/pairing/outgoing/${encodeURIComponent(sessionId)}/poll`, { timeoutMs: 8000 }),
   listPendingPairingRequests: () =>
     isCapacitorStandalone()
-      ? Promise.resolve([])
+      ? Promise.resolve(localStore.listPendingIncomingRequests())
       : rawFetch('/api/pairing/pending'),
+  pollIncomingPairingStatus: (req) =>
+    isCapacitorStandalone()
+      ? localStore.pollIncomingPairingStatus(req)
+      : rawFetch(`/api/pairing/request/${encodeURIComponent(req.session_id)}/status`, { timeoutMs: 8000 }),
   acceptIncomingPairing: (req) =>
     isCapacitorStandalone()
       ? localStore.acceptIncomingPairing(req)
-      : rawFetch(`/api/pairing/${encodeURIComponent(req.session_id)}/approve`, { method: 'POST' }),
+      : rawFetch(`/api/pairing/request/${encodeURIComponent(req.session_id)}/decision`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role: 'responder', approved: true })
+        }),
   declineIncomingPairing: (req) =>
     isCapacitorStandalone()
       ? localStore.declineIncomingPairing(req)
-      : rawFetch(`/api/pairing/${encodeURIComponent(req.session_id)}/reject`, { method: 'POST' }),
-  joinRemotePairing: (qr_payload, my_host, my_port) =>
-    isCapacitorStandalone()
-      ? localStore.joinRemotePairing(qr_payload)
-      : rawFetch('/api/pairing/join-remote', {
+      : rawFetch(`/api/pairing/request/${encodeURIComponent(req.session_id)}/decision`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ qr_payload, my_host, my_port })
+          body: JSON.stringify({ role: 'responder', approved: false })
         }),
   listSyncSessions: () =>
     isCapacitorStandalone() ? Promise.resolve(localStore.listSyncSessions()) : rawFetch('/api/sync/sessions'),
