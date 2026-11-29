@@ -2259,7 +2259,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let updateInProgress = false;
   let lastUpdateInfo = null;
-  const APP_FALLBACK_VERSION = '1.2.10';
+  const APP_FALLBACK_VERSION = '1.0.0';
 
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');
