@@ -40,22 +40,55 @@ function startServer({
     console.log(`🌐 LAN Sync Endpoint: http://${localIp}:${activePort}`);
     console.log('============================================================\n');
 
+    const { sseService } = app.locals;
+    const inFlightSyncs = new Set();
+    let autoSyncTimer = null;
+
+    const syncOnePeer = (peerDeviceId, peerName = 'Peer') => {
+      if (!peerDeviceId || inFlightSyncs.has(peerDeviceId)) return;
+      inFlightSyncs.add(peerDeviceId);
+      syncWithPeer(db, peerDeviceId)
+        .then((result) => {
+          if (sseService && result && (result.pulled > 0 || result.pushed > 0 || result.conflicts_created > 0)) {
+            sseService.broadcast('sync_completed', { ...result, peer_name: peerName });
+          }
+        })
+        .catch(() => {})
+        .finally(() => inFlightSyncs.delete(peerDeviceId));
+    };
+
+    const triggerPairedAutoSync = (delayMs = 250) => {
+      if (autoSyncTimer) clearTimeout(autoSyncTimer);
+      autoSyncTimer = setTimeout(() => {
+        autoSyncTimer = null;
+        try {
+          const pairedPeers = db.prepare(
+            "SELECT device_id, device_name, host, port FROM devices WHERE status = 'Paired' AND host IS NOT NULL AND host != '' AND port > 0"
+          ).all();
+          for (const p of pairedPeers) {
+            syncOnePeer(p.device_id, p.device_name);
+          }
+        } catch (_) {}
+      }, delayMs);
+      if (autoSyncTimer.unref) autoSyncTimer.unref();
+    };
+    app.locals.triggerPairedAutoSync = triggerPairedAutoSync;
+    server.once('close', () => {
+      if (autoSyncTimer) clearTimeout(autoSyncTimer);
+    });
+
     if (process.env.ENABLE_DISCOVERY !== 'false') {
-      const inFlightSyncs = new Set();
       const discovery = createDiscoveryService({
         db,
         servicePort: activePort,
         onPeerDiscovered: (peer) => {
-          if (!peer || !peer.device_id || inFlightSyncs.has(peer.device_id)) return;
-          inFlightSyncs.add(peer.device_id);
-          syncWithPeer(db, peer.device_id)
-            .catch(() => {})
-            .finally(() => inFlightSyncs.delete(peer.device_id));
+          syncOnePeer(peer && peer.device_id, (peer && peer.device_name) || 'Peer');
         }
       });
       app.locals.discovery = discovery;
       discovery.start();
       server.once('close', () => discovery.stop());
+      triggerPairedAutoSync(1500);
     }
 
     if (process.env.ENABLE_AUTO_BACKUP !== 'false') {

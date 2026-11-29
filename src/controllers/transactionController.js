@@ -17,6 +17,11 @@ function parsePositiveId(rawId) {
 function createTransactionController({ db, sseService }) {
   const transactionService = createTransactionService(db);
 
+  const triggerAutoSync = (req) => {
+    const fn = req && req.app && req.app.locals && req.app.locals.triggerPairedAutoSync;
+    if (typeof fn === 'function') fn();
+  };
+
   const list = asyncHandler((req, res) => {
     const result = transactionService.list(req.query);
     res.json(result);
@@ -25,6 +30,7 @@ function createTransactionController({ db, sseService }) {
   const create = asyncHandler((req, res) => {
     const created = transactionService.create(req.body || {});
     sseService.broadcast('transaction_created', created);
+    triggerAutoSync(req);
     res.status(201).json(created);
   });
 
@@ -32,12 +38,14 @@ function createTransactionController({ db, sseService }) {
     const result = transactionService.createSplitExpense(req.body || {});
     sseService.broadcast('transaction_created', result.transaction);
     sseService.broadcast('debt_created', result.debt);
+    triggerAutoSync(req);
     res.status(201).json(result);
   });
 
   const bulk = asyncHandler((req, res) => {
     const result = transactionService.bulkAction(req.body || {});
     sseService.broadcast('transactions_bulk_updated', result);
+    triggerAutoSync(req);
     res.json(result);
   });
 
@@ -45,6 +53,7 @@ function createTransactionController({ db, sseService }) {
     const id = parsePositiveId(req.params.id);
     const updated = transactionService.update(id, req.body || {});
     sseService.broadcast('transaction_updated', updated);
+    triggerAutoSync(req);
     res.json(updated);
   });
 
@@ -52,6 +61,7 @@ function createTransactionController({ db, sseService }) {
     const id = parsePositiveId(req.params.id);
     const result = transactionService.remove(id);
     sseService.broadcast('transaction_deleted', { id });
+    triggerAutoSync(req);
     res.json(result);
   });
 

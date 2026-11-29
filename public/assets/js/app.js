@@ -2259,7 +2259,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let updateInProgress = false;
   let lastUpdateInfo = null;
-  const APP_FALLBACK_VERSION = '1.2.9';
+  const APP_FALLBACK_VERSION = '1.2.10';
 
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');
@@ -2875,6 +2875,8 @@ window.addEventListener('DOMContentLoaded', () => {
     const peerId = device?.device_id || pendingIncomingPair?.device_id;
     stopIncomingPolling();
     closeModal('modal-incoming-pair');
+    const nearbyPanel = document.getElementById('nearby-devices-panel');
+    if (nearbyPanel) nearbyPanel.style.display = 'none';
     showToast('✓', `Encryption key shared & paired with ${device?.device_name || fallbackName}! Syncing…`);
     if (peerId) {
       resetRemoteCircuitBreaker();
@@ -3128,9 +3130,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
     let discoveredPeers = [];
     const renderNearby = (items) => {
-      if (!items || items.length === 0) return;
-      discoveredPeers = items;
-      list.innerHTML = items.map((d, idx) => {
+      const unpaired = (items || []).filter((d) => d && !d.paired);
+      if (unpaired.length === 0) return;
+      discoveredPeers = unpaired;
+      list.innerHTML = unpaired.map((d, idx) => {
         const portNum = Number(d.port) || 0;
         const canDirectHttp = d.can_accept_http !== false && portNum > 0;
         const addrText = canDirectHttp ? `${escapeHtml(d.host)}:${portNum}` : `${escapeHtml(d.host)} · Phone`;
@@ -3138,11 +3141,11 @@ window.addEventListener('DOMContentLoaded', () => {
         <div class="wallet-card nearby-device-card" data-peer-idx="${idx}">
           <div class="wallet-top">
             <span class="wallet-name">${escapeHtml(d.device_name || 'RupeeTrack')}</span>
-            <span class="txn-badge nearby-platform-badge">${escapeHtml(d.platform || 'Desktop')}${d.paired ? ' · Paired' : ''}</span>
+            <span class="txn-badge nearby-platform-badge">${escapeHtml(d.platform || 'Desktop')}</span>
           </div>
           <div class="nearby-device-footer">
             <span class="nearby-device-addr" title="${addrText}">${addrText}</span>
-            <button type="button" class="btn btn-primary btn-sm btn-pair-nearby" data-peer-idx="${idx}">${d.paired ? 'Re-pair' : 'Pair'}</button>
+            <button type="button" class="btn btn-primary btn-sm btn-pair-nearby" data-peer-idx="${idx}">Pair</button>
           </div>
         </div>
       `;
@@ -3175,10 +3178,10 @@ window.addEventListener('DOMContentLoaded', () => {
     };
 
     try {
-      const found = await api.discoverNearby(renderNearby);
+      const found = (await api.discoverNearby(renderNearby) || []).filter((d) => d && !d.paired);
       if (status) status.textContent = found.length > 0 ? `Found ${found.length}` : 'Done';
-      if (!found || found.length === 0) {
-        list.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No nearby devices found on this Wi-Fi. Make sure RupeeTrack is open on both devices on the same Wi-Fi network, or use Advanced → Connect by IP.</span>';
+      if (found.length === 0) {
+        list.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No new unpaired devices found on this Wi-Fi. Already-connected devices stay in Paired Devices below and sync automatically.</span>';
       } else {
         renderNearby(found);
       }
@@ -3326,4 +3329,46 @@ window.addEventListener('DOMContentLoaded', () => {
 
   syncAndLoad();
   connectSSE();
+
+  // Automatic background sync & real-time UDP peer wakeup on Android
+  window.__onBackgroundSyncComplete = async (res) => {
+    const total = Number(res?.pulled || 0) + Number(res?.pushed || 0);
+    if (total > 0) {
+      const peerLabel = res?.peer_name ? ` · ${res.peer_name}` : '';
+      showLiveSyncStatus(`Synced +${total}${peerLabel}`);
+      await loadAllData();
+      if (state.currentView === 'devices') loadDevicesAndSyncView();
+    }
+  };
+  window.__onUdpPeerSeen = (peer) => {
+    if (typeof api.handleUdpPeerSeen === 'function') {
+      api.handleUdpPeerSeen(peer);
+    }
+  };
+
+  if (typeof api.isStandaloneNative === 'function' && api.isStandaloneNative()) {
+    let autoSyncTimer = null;
+    const runStandaloneAutoSync = async () => {
+      try {
+        const res = await api.syncAllPairedPeers();
+        if (res && (res.pulled > 0 || res.pushed > 0)) {
+          showLiveSyncStatus(`Synced +${res.pulled + res.pushed}`);
+          await loadAllData();
+          if (state.currentView === 'devices') loadDevicesAndSyncView();
+        }
+      } catch (_) {}
+    };
+    const scheduleStandaloneAutoSync = (delayMs = 400) => {
+      if (autoSyncTimer) clearTimeout(autoSyncTimer);
+      autoSyncTimer = setTimeout(runStandaloneAutoSync, delayMs);
+    };
+    window.addEventListener('rupeetrack:data-changed', () => scheduleStandaloneAutoSync(400));
+    window.addEventListener('online', () => scheduleStandaloneAutoSync(600));
+    window.addEventListener('focus', () => scheduleStandaloneAutoSync(600));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') scheduleStandaloneAutoSync(500);
+    });
+    setTimeout(runStandaloneAutoSync, 1500);
+    setInterval(runStandaloneAutoSync, 15000);
+  }
 });

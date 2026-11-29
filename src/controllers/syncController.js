@@ -160,6 +160,7 @@ function createSyncController({ db, sseService }) {
       device: result.peer_device
     });
     sseService.broadcast('pairing_completed', result.peer_device);
+    if (req.app?.locals?.triggerPairedAutoSync) req.app.locals.triggerPairedAutoSync(300);
     res.json(result);
   });
 
@@ -449,7 +450,17 @@ function createSyncController({ db, sseService }) {
       db,
       servicePort: activePort,
       discovery: req.app.locals.discovery || null,
-      skipSubnetScan
+      skipSubnetScan,
+      onPairedPeerSeen: (peer) => {
+        if (!peer || !peer.device_id || !(Number(peer.port) > 0)) return;
+        syncEngineService.syncWithPeer(db, peer.device_id)
+          .then((result) => {
+            if (result && (result.pulled > 0 || result.pushed > 0 || result.conflicts_created > 0)) {
+              sseService.broadcast('sync_completed', { ...result, peer_name: peer.device_name || 'Peer' });
+            }
+          })
+          .catch(() => {});
+      }
     });
     res.json({
       ok: true,

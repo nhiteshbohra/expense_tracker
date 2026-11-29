@@ -390,11 +390,33 @@ public class MainActivity extends BridgeActivity {
                         JSONObject msg = new JSONObject(text);
                         if (!DISCOVERY_SERVICE.equals(msg.optString("service"))) continue;
                         String senderId = msg.optString("device_id", "");
+                        String senderFp = msg.optString("fingerprint", "");
+                        String senderIp = pkt.getAddress() != null ? pkt.getAddress().getHostAddress() : "";
+                        Set<String> selfIps = new HashSet<>(getLocalIpv4Addresses());
                         if (senderId.isEmpty() || senderId.equals(localDeviceId)) continue;
+                        if (!senderFp.isEmpty() && senderFp.equals(localFingerprint)) continue;
+                        if (senderIp.isEmpty() || "127.0.0.1".equals(senderIp) || "0.0.0.0".equals(senderIp) || selfIps.contains(senderIp)) continue;
                         if ("discover".equals(msg.optString("type"))) {
                             byte[] reply = buildDiscoveryPacket("announce");
                             sock.send(new DatagramPacket(reply, reply.length, pkt.getAddress(), pkt.getPort()));
                         }
+                        try {
+                            JSONObject peerNotice = new JSONObject();
+                            peerNotice.put("device_id", senderId);
+                            peerNotice.put("device_name", msg.optString("device_name", "RupeeTrack Device"));
+                            peerNotice.put("platform", msg.optString("platform", "Desktop"));
+                            peerNotice.put("fingerprint", senderFp);
+                            peerNotice.put("host", senderIp);
+                            peerNotice.put("port", msg.optInt("port", DEFAULT_SYNC_PORT));
+                            peerNotice.put("can_accept_http", msg.optBoolean("can_accept_http", true));
+                            if (this.bridge != null && this.bridge.getWebView() != null) {
+                                final String quoted = JSONObject.quote(peerNotice.toString());
+                                runOnUiThread(() -> bridge.getWebView().evaluateJavascript(
+                                    "if (window.__onUdpPeerSeen) window.__onUdpPeerSeen(JSON.parse(" + quoted + "));",
+                                    null
+                                ));
+                            }
+                        } catch (Exception ignored3) {}
                     } catch (SocketTimeoutException ignored) {
                         if (System.currentTimeMillis() - lastAnnounce >= 15000) {
                             lastAnnounce = System.currentTimeMillis();

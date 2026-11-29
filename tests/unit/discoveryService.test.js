@@ -286,3 +286,132 @@ test('Strict two-sided deferred-key mutual pairing: BOTH devices must Allow befo
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Paired devices are excluded from Find Nearby Devices scan and auto-sync transactions when seen', async () => {
+  const { scanLanPeers } = require('../../src/services/discoveryService');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-paired-exclude-'));
+  const instA = createApp({ dbPath: path.join(tmpDir, 'a.db'), seed: false });
+  const instB = createApp({ dbPath: path.join(tmpDir, 'b.db'), seed: false });
+
+  const srvA = await new Promise((resolve) => {
+    const s = instA.app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const srvB = await new Promise((resolve) => {
+    const s = instB.app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const portA = srvA.address().port;
+  const portB = srvB.address().port;
+  instA.app.locals.servicePort = portA;
+  instB.app.locals.servicePort = portB;
+
+  const udpPortA = 41988;
+  const discA = createDiscoveryService({ db: instA.db, servicePort: portA, discoveryPort: udpPortA });
+  discA.start();
+
+  try {
+    await new Promise((r) => setTimeout(r, 60));
+
+    // Pair A -> B
+    const pairRes = await fetch(`http://127.0.0.1:${portA}/api/pairing/pair-nearby`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host: '127.0.0.1', port: portB })
+    });
+    assert.equal(pairRes.status, 201);
+    const { device: devB } = await pairRes.json();
+
+    // Simulate UDP announce from B on a LAN IP (10.99.99.5) and another unpaired peer C (10.99.99.6)
+    const selfB = await (await fetch(`http://127.0.0.1:${portB}/api/devices/self`)).json();
+    const sock = dgram.createSocket('udp4');
+    await new Promise((resolve) => {
+      const sendMsg = (obj, cb) => {
+        const b = Buffer.from(JSON.stringify(obj), 'utf8');
+        sock.send(b, 0, b.length, udpPortA, '127.0.0.1', cb);
+      };
+      sendMsg({
+        service: SERVICE_TYPE,
+        protocol_version: 1,
+        type: 'announce',
+        device_id: selfB.device_id,
+        device_name: selfB.device_name,
+        platform: selfB.platform,
+        port: portB,
+        can_accept_http: true,
+        fingerprint: selfB.fingerprint
+      }, () => {
+        sendMsg({
+          service: SERVICE_TYPE,
+          protocol_version: 1,
+          type: 'announce',
+          device_id: 'unpaired-device-c',
+          device_name: 'Unpaired-Phone',
+          platform: 'Android',
+          port: 18473,
+          can_accept_http: true,
+          fingerprint: 'UNPAIRED1'
+        }, () => {
+          sock.close();
+          resolve();
+        });
+      });
+    });
+
+    await new Promise((r) => setTimeout(r, 60));
+
+    // Ensure default wallet & category exist on clean DBs
+    instA.db.prepare("INSERT OR IGNORE INTO wallets (name, color, icon, initial_balance) VALUES ('UPI', '#059669', 'smartphone', 0)").run();
+    instA.db.prepare("INSERT OR IGNORE INTO categories (name, type, color) VALUES ('Food', 'Expense', '#f59e0b')").run();
+    instB.db.prepare("INSERT OR IGNORE INTO wallets (name, color, icon, initial_balance) VALUES ('UPI', '#059669', 'smartphone', 0)").run();
+    instB.db.prepare("INSERT OR IGNORE INTO categories (name, type, color) VALUES ('Food', 'Expense', '#f59e0b')").run();
+
+    // Create a transaction on A BEFORE scanning/syncing
+    const createRes = await fetch(`http://127.0.0.1:${portA}/api/transactions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        date: '2026-11-30T10:00:00.000Z',
+        type: 'Expense',
+        category: 'Food',
+        amount: 250,
+        wallet: 'UPI',
+        memo: 'Auto-synced coffee'
+      })
+    });
+    assert.equal(createRes.status, 201);
+
+    // 1. discovery.getNearbyPeers() excludes paired B and returns ONLY unpaired C
+    const nearbyUnpaired = discA.getNearbyPeers();
+    assert.equal(nearbyUnpaired.some((p) => p.device_id === devB.device_id), false, 'Already-paired peer B must NOT appear in Find Nearby');
+    assert.equal(nearbyUnpaired.some((p) => p.device_id === 'unpaired-device-c'), true, 'Unpaired peer C must appear in Find Nearby');
+
+    // 2. scanLanPeers excludes paired B from results AND invokes onPairedPeerSeen for B
+    const seenPairedIds = [];
+    const scanned = await scanLanPeers({
+      db: instA.db,
+      servicePort: portA,
+      discovery: discA,
+      skipSubnetScan: true,
+      onPairedPeerSeen: (peer) => seenPairedIds.push(peer.device_id)
+    });
+    assert.equal(scanned.some((p) => p.device_id === devB.device_id), false, 'scanLanPeers must filter out paired peer B');
+    assert.equal(scanned.some((p) => p.device_id === 'unpaired-device-c'), true);
+    assert.equal(seenPairedIds.includes(devB.device_id), true, 'scanLanPeers must trigger onPairedPeerSeen callback for paired peer B');
+
+    // 3. Auto-sync triggered for paired B pushes A's transaction onto B cleanly
+    const { syncWithPeer } = require('../../src/services/syncEngineService');
+    const syncOutcome = await syncWithPeer(instA.db, devB.device_id);
+    assert.equal(syncOutcome.pushed, 1);
+
+    const bTxns = await (await fetch(`http://127.0.0.1:${portB}/api/transactions`)).json();
+    assert.equal(bTxns.transactions.length, 1);
+    assert.equal(bTxns.transactions[0].memo, 'Auto-synced coffee');
+    assert.equal(bTxns.transactions[0].amount, 250);
+  } finally {
+    discA.stop();
+    await new Promise((r) => srvA.close(r));
+    await new Promise((r) => srvB.close(r));
+    instA.close();
+    instB.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

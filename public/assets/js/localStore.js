@@ -272,6 +272,212 @@ async function verifySyncHmacWebCrypto(sharedSecretHex, { method, path, timestam
   return bytesToHex(sigBytes).toLowerCase() === String(signature).toLowerCase();
 }
 
+async function signSyncHmacWebCrypto(sharedSecretHex, { method, path, timestamp, nonce, bodyStr }) {
+  const bodyHash = await sha256HexWebCrypto(bodyStr || '');
+  const message = `${String(method || 'POST').toUpperCase()}|${path}|${timestamp}|${nonce}|${bodyHash}`;
+  const sigBytes = await hmacSha256Bytes(hexToBytes(sharedSecretHex), te.encode(message));
+  return bytesToHex(sigBytes);
+}
+
+function genLocalUuid() {
+  return (typeof crypto !== 'undefined' && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `txn-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+function emitLocalDataChanged(reason = 'mutation') {
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('rupeetrack:data-changed', { detail: { reason } }));
+    }
+  } catch {}
+}
+
+function ensureSelfIdentity(db) {
+  if (!db.selfDevice) {
+    const rand = Math.random().toString(16).slice(2, 10);
+    db.selfDevice = {
+      device_id: `android-${rand}`,
+      device_name: 'Android-Phone',
+      platform: 'Android',
+      fingerprint: rand.toUpperCase()
+    };
+  }
+  return db.selfDevice;
+}
+
+function buildTxnOpPayload(t, revision = 1) {
+  return {
+    uuid: t.uuid,
+    date: t.date,
+    type: t.type,
+    category: t.category,
+    amount: t.amount,
+    amount_paise: toPaise(t.amount),
+    currency: t.currency || 'INR',
+    memo: t.memo || '',
+    notes: t.notes || '',
+    fee: t.fee || 0,
+    wallet: t.wallet || 'UPI',
+    transfer_wallet: t.transfer_wallet || null,
+    revision
+  };
+}
+
+function recordLocalTxnOpSync(db, txn, operationType, changedFields = ['date', 'type', 'category', 'amount', 'currency', 'memo', 'notes', 'fee', 'wallet', 'transfer_wallet']) {
+  const self = ensureSelfIdentity(db);
+  if (!txn.uuid) txn.uuid = genLocalUuid();
+  const baseRevision = operationType === 'CREATE' ? 0 : (Number(txn._rev) || 1);
+  const nextRevision = operationType === 'CREATE' ? 1 : baseRevision + 1;
+  txn._rev = nextRevision;
+
+  db.nextSeq = Number(db.nextSeq || 1);
+  const seq = db.nextSeq++;
+  if (!Array.isArray(db.syncOperations)) db.syncOperations = [];
+  if (!db.syncVector || typeof db.syncVector !== 'object') db.syncVector = {};
+  db.syncVector[self.device_id] = Math.max(Number(db.syncVector[self.device_id] || 0), seq);
+
+  db.syncOperations.push({
+    operation_id: genLocalUuid(),
+    entity_type: 'transaction',
+    entity_id: String(txn.uuid),
+    operation_type: operationType,
+    origin_device_id: self.device_id,
+    origin_sequence: seq,
+    schema_version: 1,
+    base_revision: baseRevision,
+    changed_fields: changedFields,
+    payload: operationType === 'DELETE' ? { uuid: txn.uuid, revision: nextRevision } : buildTxnOpPayload(txn, nextRevision),
+    created_at: new Date().toISOString()
+  });
+}
+
+function ensureBackfilledLocalOps(db) {
+  if (!Array.isArray(db.syncOperations)) db.syncOperations = [];
+  if (!db.syncVector || typeof db.syncVector !== 'object') db.syncVector = {};
+  const knownEntityIds = new Set(db.syncOperations.map((o) => o.entity_id));
+  let dirty = false;
+  for (const t of db.transactions || []) {
+    if (t._synced) continue;
+    if (!t.uuid) {
+      t.uuid = `txn-legacy-${t.id}`;
+      dirty = true;
+    }
+    if (!knownEntityIds.has(t.uuid)) {
+      recordLocalTxnOpSync(db, t, 'CREATE');
+      knownEntityIds.add(t.uuid);
+      dirty = true;
+    }
+  }
+  return dirty;
+}
+
+function getLocalSyncVector(db) {
+  if (ensureBackfilledLocalOps(db)) save(db);
+  const vec = { ...(db.syncVector || {}) };
+  for (const op of db.syncOperations || []) {
+    vec[op.origin_device_id] = Math.max(Number(vec[op.origin_device_id] || 0), Number(op.origin_sequence || 0));
+  }
+  return vec;
+}
+
+async function getMissingLocalOpsWithChecksums(db, remoteVector = {}, limit = 100) {
+  if (ensureBackfilledLocalOps(db)) save(db);
+  const ops = [];
+  for (const op of db.syncOperations || []) {
+    const knownSeq = Number((remoteVector && remoteVector[op.origin_device_id]) || 0);
+    if (Number(op.origin_sequence || 0) > knownSeq) {
+      const withSum = op.checksum ? op : { ...op, checksum: await computeOpChecksumWebCrypto(op) };
+      ops.push(withSum);
+      if (ops.length >= limit) break;
+    }
+  }
+  return ops;
+}
+
+function applyIncomingSyncOps(db, ops) {
+  if (!Array.isArray(db.transactions)) db.transactions = [];
+  if (!Array.isArray(db.syncOperations)) db.syncOperations = [];
+  if (!db.syncVector || typeof db.syncVector !== 'object') db.syncVector = {};
+  const seenOps = new Set(db.seenOpIds || []);
+  let applied = 0;
+
+  for (const op of ops || []) {
+    if (!op || !op.operation_id || seenOps.has(op.operation_id)) continue;
+    seenOps.add(op.operation_id);
+    if (op.origin_device_id && op.origin_sequence) {
+      db.syncVector[op.origin_device_id] = Math.max(
+        Number(db.syncVector[op.origin_device_id] || 0),
+        Number(op.origin_sequence || 0)
+      );
+    }
+
+    if (op.entity_type === 'transaction' && op.payload) {
+      const p = op.payload;
+      const idx = db.transactions.findIndex((x) => x.uuid && x.uuid === op.entity_id);
+      if (op.operation_type === 'DELETE') {
+        if (idx !== -1) {
+          db.transactions.splice(idx, 1);
+          applied += 1;
+        }
+      } else if (op.operation_type === 'UPDATE') {
+        const amt = p.amount_paise !== undefined ? Math.round(Number(p.amount_paise)) / 100 : Number(p.amount || 0);
+        if (idx !== -1) {
+          db.transactions[idx] = {
+            ...db.transactions[idx],
+            ...p,
+            amount: amt,
+            uuid: op.entity_id,
+            _rev: Math.max(Number(db.transactions[idx]._rev || 1), Number(p.revision || (op.base_revision || 1) + 1)),
+            _synced: true
+          };
+          applied += 1;
+        } else {
+          db.transactions.unshift({
+            id: ++db.nextId,
+            uuid: op.entity_id,
+            date: p.date || op.created_at,
+            type: p.type || 'Expense',
+            category: p.category || 'Miscellaneous',
+            amount: amt,
+            currency: p.currency || 'INR',
+            memo: p.memo || '',
+            notes: p.notes || '',
+            fee: p.fee || 0,
+            wallet: p.wallet || 'UPI',
+            transfer_wallet: p.transfer_wallet || null,
+            _rev: Number(p.revision || 1),
+            _synced: true
+          });
+          applied += 1;
+        }
+      } else if (idx === -1) {
+        const amt = p.amount_paise !== undefined ? Math.round(Number(p.amount_paise)) / 100 : Number(p.amount || 0);
+        db.transactions.unshift({
+          id: ++db.nextId,
+          uuid: op.entity_id,
+          date: p.date || op.created_at,
+          type: p.type || 'Expense',
+          category: p.category || 'Miscellaneous',
+          amount: amt,
+          currency: p.currency || 'INR',
+          memo: p.memo || '',
+          notes: p.notes || '',
+          fee: p.fee || 0,
+          wallet: p.wallet || 'UPI',
+          transfer_wallet: p.transfer_wallet || null,
+          _rev: Number(p.revision || 1),
+          _synced: true
+        });
+        applied += 1;
+      }
+    }
+  }
+
+  db.seenOpIds = Array.from(seenOps).slice(-2000);
+  return { applied };
+}
+
 async function computeOpChecksumWebCrypto(op) {
   const canonical = JSON.stringify({
     operation_id: op.operation_id,
@@ -334,10 +540,12 @@ export const localStore = {
   },
   createTransaction: (payload) => {
     const db = load();
-    const uuid = payload.uuid || ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `txn-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
+    const uuid = payload.uuid || genLocalUuid();
     const row = { id: ++db.nextId, uuid, currency: 'INR', ...payload, amount: toPaise(payload.amount) / 100 };
+    recordLocalTxnOpSync(db, row, 'CREATE');
     db.transactions.unshift(row);
     save(db);
+    emitLocalDataChanged('createTransaction');
     return row;
   },
   createSplitExpense: (payload) => {
@@ -350,6 +558,7 @@ export const localStore = {
     const baseMemo = String(payload.memo || '').trim();
     const transaction = {
       id: ++db.nextId,
+      uuid: genLocalUuid(),
       currency: payload.currency || 'INR',
       ...payload,
       type: 'Expense',
@@ -366,9 +575,11 @@ export const localStore = {
       due_date: split.due_date || null,
       note: split.note || `Split from ${payload.category || 'Expense'}`
     };
+    recordLocalTxnOpSync(db, transaction, 'CREATE');
     db.transactions.unshift(transaction);
     db.debts.push(debt);
     save(db);
+    emitLocalDataChanged('createSplitExpense');
     return { transaction, debt, total_amount: total, my_share: myShare, lent_amount: lent };
   },
   bulkTransactions: ({ action, ids = [], category, tag } = {}) => {
@@ -376,12 +587,23 @@ export const localStore = {
     const idSet = new Set(ids.map(Number));
     let affected = 0;
     if (action === 'delete') {
-      const before = db.transactions.length;
-      db.transactions = db.transactions.filter((t) => !idSet.has(t.id));
-      affected = before - db.transactions.length;
+      const kept = [];
+      for (const t of db.transactions) {
+        if (idSet.has(t.id)) {
+          recordLocalTxnOpSync(db, t, 'DELETE', []);
+          affected += 1;
+        } else {
+          kept.push(t);
+        }
+      }
+      db.transactions = kept;
     } else if (action === 'category' && category) {
       db.transactions.forEach((t) => {
-        if (idSet.has(t.id) && t.type !== 'Transfer') { t.category = category; affected += 1; }
+        if (idSet.has(t.id) && t.type !== 'Transfer') {
+          t.category = category;
+          recordLocalTxnOpSync(db, t, 'UPDATE', ['category']);
+          affected += 1;
+        }
       });
     } else if (action === 'tag' && tag) {
       const token = `#${String(tag).replace(/^#/, '').trim()}`;
@@ -390,25 +612,35 @@ export const localStore = {
           if (!String(t.memo || '').toLowerCase().includes(token.toLowerCase())) {
             t.memo = `${t.memo ? `${t.memo} ` : ''}${token}`.trim();
           }
+          recordLocalTxnOpSync(db, t, 'UPDATE', ['memo']);
           affected += 1;
         }
       });
     }
     save(db);
+    if (affected > 0) emitLocalDataChanged('bulkTransactions');
     return { ok: true, action, affected };
   },
   updateTransaction: (id, payload) => {
     const db = load();
     const idx = db.transactions.findIndex((t) => t.id === Number(id));
     if (idx === -1) return null;
-    db.transactions[idx] = { ...db.transactions[idx], ...payload, amount: toPaise(payload.amount) / 100 };
+    const updated = { ...db.transactions[idx], ...payload, amount: toPaise(payload.amount) / 100 };
+    recordLocalTxnOpSync(db, updated, 'UPDATE');
+    db.transactions[idx] = updated;
     save(db);
+    emitLocalDataChanged('updateTransaction');
     return db.transactions[idx];
   },
   deleteTransaction: (id) => {
     const db = load();
+    const target = db.transactions.find((t) => t.id === Number(id));
+    if (target) {
+      recordLocalTxnOpSync(db, target, 'DELETE', []);
+    }
     db.transactions = db.transactions.filter((t) => t.id !== Number(id));
     save(db);
+    if (target) emitLocalDataChanged('deleteTransaction');
     return { ok: true };
   },
   getWallets: () => computeWallets(load()),
@@ -710,6 +942,39 @@ export const localStore = {
       } catch {}
     }
 
+    const seenPairedIds = new Set();
+    const handleDiscoveredPeer = (peer, foundList, seenIds) => {
+      if (isSelfPeer(peer)) return;
+      const storedDb = load();
+      const pairedMatch = (storedDb.devices || []).find((d) => d.device_id === peer.device_id && d.status === 'Paired');
+      if (pairedMatch) {
+        if (peer.host && Number(peer.port) > 0) {
+          storedDb.devices = storedDb.devices.map((d) => (
+            d.device_id === peer.device_id
+              ? { ...d, host: peer.host, port: Number(peer.port), last_seen_at: new Date().toISOString() }
+              : d
+          ));
+          save(storedDb);
+        }
+        if (!seenPairedIds.has(peer.device_id)) {
+          seenPairedIds.add(peer.device_id);
+          localStore.syncPeer(peer.device_id)
+            .then((res) => {
+              if (res && (res.pulled > 0 || res.pushed > 0) && typeof window.__onBackgroundSyncComplete === 'function') {
+                window.__onBackgroundSyncComplete({ ...res, peer_name: pairedMatch.device_name });
+              }
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+      if (!seenIds.has(peer.device_id)) {
+        seenIds.add(peer.device_id);
+        foundList.push({ ...peer, paired: false });
+        if (onProgress) onProgress([...foundList]);
+      }
+    };
+
     // Prefer instant native Android Java UDP + exact-subnet LAN discovery when available
     if (typeof window !== 'undefined' && window.RupeeTrackDiscovery && typeof window.RupeeTrackDiscovery.discoverNearby === 'function') {
       try {
@@ -730,23 +995,11 @@ export const localStore = {
           resolve(list);
         };
         const guardTimer = setTimeout(() => finish([...found]), 8500);
-        window.__onNearbyPeerFound = (peer) => {
-          if (!isSelfPeer(peer) && !seenIds.has(peer.device_id)) {
-            seenIds.add(peer.device_id);
-            found.push(peer);
-            if (onProgress) onProgress([...found]);
-          }
-        };
+        window.__onNearbyPeerFound = (peer) => handleDiscoveredPeer(peer, found, seenIds);
         window.__onNearbyScanDone = (allPeers) => {
           if (Array.isArray(allPeers)) {
-            allPeers.forEach((peer) => {
-              if (!isSelfPeer(peer) && !seenIds.has(peer.device_id)) {
-                seenIds.add(peer.device_id);
-                found.push(peer);
-              }
-            });
+            allPeers.forEach((peer) => handleDiscoveredPeer(peer, found, seenIds));
           }
-          if (onProgress && found.length > 0) onProgress([...found]);
           finish([...found]);
         };
         try {
@@ -768,12 +1021,7 @@ export const localStore = {
         const res = await fetch(`http://${host}:${port}/api/devices/self`, { signal: ctrl.signal });
         if (!res.ok) return;
         const dev = await res.json();
-        const candidate = { ...dev, host, port, can_accept_http: true };
-        if (!isSelfPeer(candidate) && !seenIds.has(dev.device_id)) {
-          seenIds.add(dev.device_id);
-          found.push(candidate);
-          if (onProgress) onProgress([...found]);
-        }
+        handleDiscoveredPeer({ ...dev, host, port, can_accept_http: true }, found, seenIds);
       } catch {} finally {
         clearTimeout(timer);
       }
@@ -1279,68 +1527,17 @@ export const localStore = {
       const auth = await authenticateSync();
       if (auth.err) return auth.err;
       const self = localStore.getCurrentDevice();
-      const maxSeq = (auth.db.transactions || []).reduce((m, t) => Math.max(m, Number(t._seq) || 0), 0);
-      const vector = maxSeq > 0 ? { [self.device_id]: maxSeq } : {};
+      const vector = getLocalSyncVector(auth.db);
       return { status: 200, body: { ok: true, protocol_version: 1, device_id: self.device_id, vector } };
     }
 
     if (method === 'POST' && cleanPath === '/api/sync/pull') {
       const auth = await authenticateSync();
       if (auth.err) return auth.err;
-      const self = localStore.getCurrentDevice();
-      const db = auth.db;
       const remoteVector = jsonBody.vector || {};
-      const knownSeq = Number(remoteVector[self.device_id] || 0);
-      let nextSeq = db.nextSeq || 1;
-      let changed = false;
-      const ops = [];
-      for (const t of db.transactions || []) {
-        if (t._synced) continue;
-        if (!t.uuid) {
-          t.uuid = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `txn-${t.id}`;
-          changed = true;
-        }
-        if (!t._seq) {
-          t._seq = nextSeq++;
-          changed = true;
-        }
-        if (t._seq > knownSeq) {
-          const op = {
-            operation_id: `op-${self.device_id}-${t._seq}`,
-            entity_type: 'transaction',
-            entity_id: t.uuid,
-            operation_type: 'CREATE',
-            origin_device_id: self.device_id,
-            origin_sequence: t._seq,
-            schema_version: 1,
-            base_revision: 0,
-            changed_fields: ['date', 'type', 'category', 'amount', 'currency', 'memo', 'notes', 'fee', 'wallet', 'transfer_wallet'],
-            payload: {
-              uuid: t.uuid,
-              date: t.date,
-              type: t.type,
-              category: t.category,
-              amount: t.amount,
-              amount_paise: toPaise(t.amount),
-              currency: t.currency || 'INR',
-              memo: t.memo || '',
-              notes: t.notes || '',
-              fee: t.fee || 0,
-              wallet: t.wallet || 'UPI',
-              transfer_wallet: t.transfer_wallet || null,
-              revision: 1
-            },
-            created_at: t.date || new Date().toISOString()
-          };
-          op.checksum = await computeOpChecksumWebCrypto(op);
-          ops.push(op);
-        }
-      }
-      if (changed) {
-        db.nextSeq = nextSeq;
-        save(db);
-      }
-      return { status: 200, body: { ok: true, operations: ops.slice(0, Number(jsonBody.limit) || 100) } };
+      const limit = Number(jsonBody.limit) || 100;
+      const operations = await getMissingLocalOpsWithChecksums(auth.db, remoteVector, limit);
+      return { status: 200, body: { ok: true, operations } };
     }
 
     if (method === 'POST' && cleanPath === '/api/sync/push') {
@@ -1348,44 +1545,15 @@ export const localStore = {
       if (auth.err) return auth.err;
       const db = auth.db;
       const ops = Array.isArray(jsonBody.operations) ? jsonBody.operations : [];
-      const seenOps = new Set(db.seenOpIds || []);
-      let applied = 0;
-      for (const op of ops) {
-        if (!op || !op.operation_id || seenOps.has(op.operation_id)) continue;
-        seenOps.add(op.operation_id);
-        if (op.entity_type === 'transaction' && op.payload) {
-          const p = op.payload;
-          const idx = (db.transactions || []).findIndex((x) => x.uuid && x.uuid === op.entity_id);
-          if (op.operation_type === 'DELETE' && idx !== -1) {
-            db.transactions.splice(idx, 1);
-            applied += 1;
-          } else if (op.operation_type === 'UPDATE' && idx !== -1) {
-            db.transactions[idx] = { ...db.transactions[idx], ...p, uuid: op.entity_id, _synced: true };
-            applied += 1;
-          } else if (idx === -1 && op.operation_type !== 'DELETE') {
-            db.transactions.unshift({
-              id: ++db.nextId,
-              uuid: op.entity_id,
-              date: p.date,
-              type: p.type,
-              category: p.category,
-              amount: p.amount_paise !== undefined ? p.amount_paise / 100 : Number(p.amount || 0),
-              currency: p.currency || 'INR',
-              memo: p.memo || '',
-              notes: p.notes || '',
-              fee: p.fee || 0,
-              wallet: p.wallet || 'UPI',
-              transfer_wallet: p.transfer_wallet || null,
-              _synced: true
-            });
-            applied += 1;
-          }
-        }
-      }
-      db.seenOpIds = Array.from(seenOps).slice(-2000);
+      const { applied } = applyIncomingSyncOps(db, ops);
       const now = new Date().toISOString();
-      db.devices = (db.devices || []).map((d) => (d.device_id === auth.peer.device_id ? { ...d, last_sync_at: now, last_seen_at: now } : d));
+      db.devices = (db.devices || []).map((d) => (
+        d.device_id === auth.peer.device_id ? { ...d, last_sync_at: now, last_seen_at: now } : d
+      ));
       save(db);
+      if (applied > 0 && typeof window.__onBackgroundSyncComplete === 'function') {
+        setTimeout(() => window.__onBackgroundSyncComplete({ pulled: applied, pushed: 0, peer_name: auth.peer.device_name }), 20);
+      }
       return { status: 200, body: { ok: true, applied, conflictsCreated: 0 } };
     }
 
@@ -1409,123 +1577,235 @@ export const localStore = {
 
     return { status: 404, body: { ok: false, error: 'Endpoint not found on Android peer' } };
   },
-  syncPeer: async (id) => {
-    const db = load();
-    const peer = (db.devices || []).find((d) => d.device_id === id);
-    if (!peer) throw new Error('Paired device not found');
-    if (peer.status !== 'Paired') throw new Error(`Cannot sync: device is ${peer.status}`);
-
-    const candidates = [];
-    if (peer.host && peer.port) candidates.push({ host: peer.host, port: peer.port });
-    const savedUrl = localStorage.getItem('mm_server_url');
-    if (savedUrl) {
-      try {
-        const u = new URL(savedUrl);
-        candidates.push({ host: u.hostname, port: Number(u.port) || 18473 });
-      } catch {}
-    }
-    candidates.push({ host: '127.0.0.1', port: 18473 });
-
-    let baseUrl = '';
-    for (const c of candidates) {
-      const url = `http://${c.host}:${c.port}`;
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 1500);
-      try {
-        const res = await fetch(`http://${c.host}:${c.port}/api/health`, { signal: ctrl.signal });
-        clearTimeout(timer);
-        if (h.ok) {
-          baseUrl = url;
-          peer.host = c.host;
-          peer.port = c.port;
-          localStorage.setItem('mm_server_url', url);
-          break;
-        }
-      } catch {
-        clearTimeout(timer);
-      }
-    }
-
-    const now = new Date().toISOString();
-    if (!baseUrl) {
-      db.syncSessions = [
-        { id: db.nextId++, status: 'Failed', pulled_count: 0, pushed_count: 0, conflicts_count: 0, started_at: now, error_message: 'Device unreachable — check Wi-Fi or USB' },
-        ...(db.syncSessions || [])
-      ];
-      save(db);
-      throw new Error('Device unreachable — check Wi-Fi or USB');
-    }
-
-    let pulled = 0;
-    let pushed = 0;
+  _syncInFlight: {},
+  _sendSignedPeerPost: async (baseUrl, selfDeviceId, peer, urlPath, bodyObj) => {
+    const timestamp = String(Date.now());
+    const rand = new Uint8Array(16);
+    crypto.getRandomValues(rand);
+    const nonce = bytesToHex(rand);
+    const bodyStr = bodyObj ? JSON.stringify(bodyObj) : '';
+    const signature = await signSyncHmacWebCrypto(peer.shared_secret, {
+      method: 'POST',
+      path: urlPath,
+      timestamp,
+      nonce,
+      bodyStr
+    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
     try {
-      const [remoteRes, walletsRes, catsRes] = await Promise.all([
-        fetch(`${baseUrl}/api/transactions?limit=2000`),
-        fetch(`${baseUrl}/api/wallets`),
-        fetch(`${baseUrl}/api/categories`)
-      ]);
-      if (!remoteRes.ok) throw new Error(`Sync failed (${remoteRes.status})`);
-      const remoteData = await remoteRes.json();
-      const remoteTxns = remoteData.transactions || [];
-      if (walletsRes.ok) db.wallets = await walletsRes.json();
-      if (catsRes.ok) db.categories = await catsRes.json();
-
-      const sig = (t) => `${String(t.date || '').slice(0, 16)}|${t.type}|${Number(t.amount).toFixed(2)}|${t.category || ''}|${t.wallet || ''}|${t.memo || ''}`;
-      const localSigs = new Set(db.transactions.map(sig));
-      const remoteSigs = new Set(remoteTxns.map(sig));
-
-      for (const rt of remoteTxns) {
-        if (!localSigs.has(sig(rt))) {
-          db.transactions.push({ ...rt, id: db.nextId++, _synced: true });
-          pulled += 1;
-        }
-      }
-      for (const lt of db.transactions) {
-        if (!remoteSigs.has(sig(lt))) {
-          const pushRes = await fetch(`${baseUrl}/api/transactions`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              date: lt.date,
-              type: lt.type,
-              category: lt.category,
-              amount: lt.amount,
-              wallet: lt.wallet,
-              transfer_wallet: lt.transfer_wallet || null,
-              memo: lt.memo || '',
-              notes: lt.notes || '',
-              fee: lt.fee || 0
-            })
-          });
-          if (!pushRes.ok) {
-            const errJson = await pushRes.json().catch(() => ({}));
-            throw new Error(errJson.error || `Push failed (${pushRes.status})`);
-          }
-          pushed += 1;
-        }
-      }
+      const res = await fetch(`${baseUrl}${urlPath}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Device-Id': selfDeviceId,
+          'X-Timestamp': timestamp,
+          'X-Nonce': nonce,
+          'X-Signature': signature
+        },
+        body: bodyStr,
+        signal: ctrl.signal
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `Peer sync failed (${res.status})`);
+      return json;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+  syncPeer: async (id) => {
+    if (localStore._syncInFlight[id]) return localStore._syncInFlight[id];
+    const run = (async () => {
+      const db = load();
+      const peer = (db.devices || []).find((d) => d.device_id === id);
+      if (!peer) throw new Error('Paired device not found');
+      if (peer.status !== 'Paired') throw new Error(`Cannot sync: device is ${peer.status}`);
 
       const self = localStore.getCurrentDevice();
-      await fetch(`${baseUrl}/api/sync/client-ack`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_id: self.device_id, pulled, pushed })
-      }).catch(() => {});
+      const selfIps = new Set(Array.isArray(self.lan_ips) ? self.lan_ips : []);
+      const candidates = [];
+      if (peer.host && peer.port) candidates.push({ host: peer.host, port: peer.port });
 
-      db.devices = (db.devices || []).map((d) => (d.device_id === id ? { ...d, host: peer.host, port: peer.port, last_sync_at: now } : d));
-      db.syncSessions = [
-        { id: db.nextId++, status: 'Completed', pulled_count: pulled, pushed_count: pushed, conflicts_count: 0, started_at: now },
-        ...(db.syncSessions || [])
-      ];
+      let baseUrl = '';
+      for (const c of candidates) {
+        if (!c.host || c.host === '127.0.0.1' || c.host === '0.0.0.0' || selfIps.has(c.host)) continue;
+        const url = `http://${c.host}:${c.port}`;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 1600);
+        try {
+          const res = await fetch(`${url}/api/devices/self`, { signal: ctrl.signal });
+          clearTimeout(timer);
+          if (res.ok) {
+            const dev = await res.json().catch(() => null);
+            if (!dev || !dev.device_id || dev.device_id === self.device_id || (peer.device_id && dev.device_id !== peer.device_id)) {
+              continue;
+            }
+            baseUrl = url;
+            peer.host = c.host;
+            peer.port = c.port;
+            break;
+          }
+        } catch {
+          clearTimeout(timer);
+        }
+      }
+
+      const now = new Date().toISOString();
+      if (!baseUrl) {
+        db.syncSessions = [
+          { id: db.nextId++, status: 'Failed', pulled_count: 0, pushed_count: 0, conflicts_count: 0, started_at: now, error_message: 'Device unreachable on Wi-Fi' },
+          ...(db.syncSessions || []).slice(0, 39)
+        ];
+        save(db);
+        throw new Error('Device unreachable on Wi-Fi');
+      }
+
+      let pulled = 0;
+      let pushed = 0;
+      try {
+        if (peer.shared_secret && typeof crypto !== 'undefined' && crypto.subtle) {
+          const freshDb = load();
+          const localVector = getLocalSyncVector(freshDb);
+          const handshake = await localStore._sendSignedPeerPost(baseUrl, self.device_id, peer, '/api/sync/handshake', {
+            protocol_version: 1,
+            vector: localVector
+          });
+
+          let pullMore = true;
+          let pullCursor = { ...localVector };
+          while (pullMore) {
+            const pullRes = await localStore._sendSignedPeerPost(baseUrl, self.device_id, peer, '/api/sync/pull', {
+              vector: pullCursor,
+              limit: 100
+            });
+            const ops = pullRes.operations || [];
+            if (ops.length === 0) break;
+            const outcome = applyIncomingSyncOps(freshDb, ops);
+            pulled += outcome.applied;
+            for (const op of ops) {
+              pullCursor[op.origin_device_id] = Math.max(Number(pullCursor[op.origin_device_id] || 0), Number(op.origin_sequence || 0));
+            }
+            pullMore = ops.length === 100;
+          }
+
+          const peerVector = handshake.vector || {};
+          const toPush = await getMissingLocalOpsWithChecksums(freshDb, peerVector, 200);
+          if (toPush.length > 0) {
+            const pushRes = await localStore._sendSignedPeerPost(baseUrl, self.device_id, peer, '/api/sync/push', {
+              operations: toPush
+            });
+            pushed = Number(pushRes.applied || toPush.length);
+          }
+
+          await fetch(`${baseUrl}/api/sync/client-ack`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ device_id: self.device_id, pulled, pushed })
+          }).catch(() => {});
+
+          freshDb.devices = (freshDb.devices || []).map((d) => (
+            d.device_id === id ? { ...d, host: peer.host, port: peer.port, last_seen_at: now, last_sync_at: now } : d
+          ));
+          freshDb.syncSessions = [
+            { id: freshDb.nextId++, status: 'Completed', pulled_count: pulled, pushed_count: pushed, conflicts_count: 0, started_at: now },
+            ...(freshDb.syncSessions || []).slice(0, 39)
+          ];
+          save(freshDb);
+          return { pulled, pushed, conflicts: 0 };
+        }
+
+        // Fallback if no shared_secret (merge only wallets/txns by uuid/signature)
+        const remoteRes = await fetch(`${baseUrl}/api/transactions?limit=2000`);
+        if (!remoteRes.ok) throw new Error(`Sync failed (${remoteRes.status})`);
+        const remoteData = await remoteRes.json();
+        const remoteTxns = remoteData.transactions || [];
+        const sig = (t) => `${String(t.date || '').slice(0, 16)}|${t.type}|${Number(t.amount).toFixed(2)}|${t.category || ''}|${t.wallet || ''}|${t.memo || ''}`;
+        const freshDb = load();
+        const localSigs = new Set(freshDb.transactions.map(sig));
+        const remoteSigs = new Set(remoteTxns.map(sig));
+        for (const rt of remoteTxns) {
+          if (!localSigs.has(sig(rt))) {
+            freshDb.transactions.push({ ...rt, id: freshDb.nextId++, _synced: true });
+            pulled += 1;
+          }
+        }
+        for (const lt of freshDb.transactions) {
+          if (!remoteSigs.has(sig(lt))) {
+            const pushRes = await fetch(`${baseUrl}/api/transactions`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                date: lt.date, type: lt.type, category: lt.category, amount: lt.amount,
+                wallet: lt.wallet, transfer_wallet: lt.transfer_wallet || null,
+                memo: lt.memo || '', notes: lt.notes || '', fee: lt.fee || 0
+              })
+            });
+            if (pushRes.ok) pushed += 1;
+          }
+        }
+        freshDb.devices = (freshDb.devices || []).map((d) => (
+          d.device_id === id ? { ...d, host: peer.host, port: peer.port, last_seen_at: now, last_sync_at: now } : d
+        ));
+        freshDb.syncSessions = [
+          { id: freshDb.nextId++, status: 'Completed', pulled_count: pulled, pushed_count: pushed, conflicts_count: 0, started_at: now },
+          ...(freshDb.syncSessions || []).slice(0, 39)
+        ];
+        save(freshDb);
+        return { pulled, pushed, conflicts: 0 };
+      } catch (err) {
+        const failDb = load();
+        failDb.syncSessions = [
+          { id: failDb.nextId++, status: 'Failed', pulled_count: pulled, pushed_count: pushed, conflicts_count: 0, started_at: now, error_message: err.message },
+          ...(failDb.syncSessions || []).slice(0, 39)
+        ];
+        save(failDb);
+        throw err;
+      }
+    })();
+    localStore._syncInFlight[id] = run;
+    try {
+      return await run;
+    } finally {
+      delete localStore._syncInFlight[id];
+    }
+  },
+  syncAllPairedPeers: async () => {
+    const db = load();
+    const paired = (db.devices || []).filter((d) => d.status === 'Paired');
+    if (paired.length === 0) return { synced: 0, pulled: 0, pushed: 0 };
+    let pulled = 0;
+    let pushed = 0;
+    let synced = 0;
+    for (const p of paired) {
+      try {
+        const res = await localStore.syncPeer(p.device_id);
+        pulled += Number(res?.pulled || 0);
+        pushed += Number(res?.pushed || 0);
+        synced += 1;
+      } catch {}
+    }
+    return { synced, pulled, pushed };
+  },
+  handleUdpPeerSeen: (peer) => {
+    if (!peer || !peer.device_id) return;
+    const db = load();
+    const match = (db.devices || []).find((d) => d.device_id === peer.device_id && d.status === 'Paired');
+    if (!match) return;
+    const peerPort = Number(peer.port) || 0;
+    if (peer.host && peerPort > 0) {
+      db.devices = db.devices.map((d) => (
+        d.device_id === peer.device_id
+          ? { ...d, host: peer.host, port: peerPort, last_seen_at: new Date().toISOString() }
+          : d
+      ));
       save(db);
-      return { pulled, pushed, conflicts: 0 };
-    } catch (err) {
-      db.syncSessions = [
-        { id: db.nextId++, status: 'Failed', pulled_count: pulled, pushed_count: pushed, conflicts_count: 0, started_at: now, error_message: err.message },
-        ...(db.syncSessions || [])
-      ];
-      save(db);
-      throw err;
+      localStore.syncPeer(peer.device_id)
+        .then((res) => {
+          if (res && (res.pulled > 0 || res.pushed > 0) && typeof window.__onBackgroundSyncComplete === 'function') {
+            window.__onBackgroundSyncComplete({ ...res, peer_name: match.device_name });
+          }
+        })
+        .catch(() => {});
     }
   },
   listConflicts: () => load().conflicts || [],

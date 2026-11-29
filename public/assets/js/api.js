@@ -453,6 +453,9 @@ export const api = {
         }),
   listSyncSessions: () =>
     isCapacitorStandalone() ? Promise.resolve(localStore.listSyncSessions()) : rawFetch('/api/sync/sessions'),
+  isStandaloneNative: () => isCapacitorStandalone(),
+  syncAllPairedPeers: () => (isCapacitorStandalone() ? localStore.syncAllPairedPeers() : Promise.resolve({ synced: 0, pulled: 0, pushed: 0 })),
+  handleUdpPeerSeen: (peer) => (isCapacitorStandalone() ? localStore.handleUdpPeerSeen(peer) : undefined),
   listTags: () => withNativeFallback('listTags', () => rawFetch('/api/tags')),
   createTag: (name, color) =>
     withNativeFallback('createTag', (n, c) =>

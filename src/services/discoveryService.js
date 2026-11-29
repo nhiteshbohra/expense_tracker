@@ -122,15 +122,19 @@ function createDiscoveryService({ db, servicePort, discoveryPort = DEFAULT_DISCO
     }
   }
 
-  function getNearbyPeers() {
+  function getNearbyPeers({ includePaired = false } = {}) {
     pruneStaleNearby();
     const pairedIds = new Set(
       db.prepare("SELECT device_id FROM devices WHERE status = 'Paired'").all().map((r) => r.device_id)
     );
-    return Array.from(nearbyPeers.values()).map(({ _seen_ms, ...peer }) => ({
-      ...peer,
-      paired: pairedIds.has(peer.device_id)
-    }));
+    const out = [];
+    for (const entry of nearbyPeers.values()) {
+      const isPaired = pairedIds.has(entry.device_id);
+      if (isPaired && !includePaired) continue;
+      const { _seen_ms, ...peer } = entry;
+      out.push({ ...peer, paired: isPaired });
+    }
+    return out;
   }
 
   function start() {
@@ -294,7 +298,7 @@ function probeHttpPeer(host, port, timeoutMs = 400) {
 /**
  * Active LAN scan combining UDP multicast/broadcast probe + fast parallel /24 HTTP scan.
  */
-async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeoutMs = 400, skipSubnetScan = false } = {}) {
+async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeoutMs = 400, skipSubnetScan = false, onPairedPeerSeen = null } = {}) {
   const selfIdentity = db.prepare('SELECT device_id, fingerprint FROM local_device_identity WHERE id = 1').get();
   const selfId = selfIdentity ? selfIdentity.device_id : null;
   const selfFp = selfIdentity ? selfIdentity.fingerprint : null;
@@ -305,12 +309,41 @@ async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeout
   const ifaces = getLocalLanInterfaces();
   const selfIps = new Set(ifaces.map((i) => i.address));
   const peerMap = new Map();
+  const seenPaired = new Set();
   const isSelfPeer = (p) => {
     if (!p || !p.device_id) return true;
     if (p.device_id === selfId || (selfFp && p.fingerprint === selfFp)) return true;
-    if (p.host && (selfIps.has(p.host) || p.host === '127.0.0.1')) return true;
-    if (Array.isArray(p.lan_ips) && p.lan_ips.some((ip) => selfIps.has(ip))) return true;
+    const peerPort = Number(p.port) || 0;
+    const samePort = peerPort === Number(servicePort);
+    if (p.host && (selfIps.has(p.host) || p.host === '127.0.0.1') && (!peerPort || samePort)) return true;
+    if (Array.isArray(p.lan_ips) && p.lan_ips.some((ip) => selfIps.has(ip)) && (!peerPort || samePort)) return true;
     return false;
+  };
+  const handleCandidate = (p) => {
+    if (isSelfPeer(p)) return;
+    if (pairedIds.has(p.device_id)) {
+      const pPort = Number(p.port) || 0;
+      const nowIso = new Date().toISOString();
+      try {
+        if (p.host && pPort > 0) {
+          db.prepare("UPDATE devices SET host = ?, port = ?, last_seen_at = ? WHERE device_id = ? AND status = 'Paired'")
+            .run(p.host, pPort, nowIso, p.device_id);
+        } else {
+          db.prepare("UPDATE devices SET last_seen_at = ? WHERE device_id = ? AND status = 'Paired'")
+            .run(nowIso, p.device_id);
+        }
+      } catch (_) {}
+      if (!seenPaired.has(p.device_id)) {
+        seenPaired.add(p.device_id);
+        if (typeof onPairedPeerSeen === 'function') {
+          try { onPairedPeerSeen(p); } catch (_) {}
+        }
+      }
+      return;
+    }
+    if (!peerMap.has(p.device_id)) {
+      peerMap.set(p.device_id, { ...p, paired: false });
+    }
   };
 
   // 1. Trigger active UDP discover probe (instant response from Desktops + Android phones)
@@ -318,10 +351,8 @@ async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeout
     if (discovery && typeof discovery.sendDiscoverProbe === 'function') {
       discovery.sendDiscoverProbe();
       await new Promise((r) => setTimeout(r, 450));
-      for (const p of discovery.getNearbyPeers()) {
-        if (!isSelfPeer(p)) {
-          peerMap.set(p.device_id, { ...p, paired: pairedIds.has(p.device_id) });
-        }
+      for (const p of discovery.getNearbyPeers({ includePaired: true })) {
+        handleCandidate(p);
       }
     }
   })();
@@ -347,9 +378,7 @@ async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeout
       while (cursor < hosts.length) {
         const ip = hosts[cursor++];
         const peer = await probeHttpPeer(ip, servicePort, timeoutMs);
-        if (peer && !isSelfPeer(peer)) {
-          peerMap.set(peer.device_id, { ...peer, paired: pairedIds.has(peer.device_id) });
-        }
+        if (peer) handleCandidate(peer);
       }
     };
     const workers = [];
@@ -363,10 +392,8 @@ async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeout
 
   // Also include any UDP peers that replied while HTTP scan was running
   if (discovery && typeof discovery.getNearbyPeers === 'function') {
-    for (const p of discovery.getNearbyPeers()) {
-      if (!isSelfPeer(p) && !peerMap.has(p.device_id)) {
-        peerMap.set(p.device_id, { ...p, paired: pairedIds.has(p.device_id) });
-      }
+    for (const p of discovery.getNearbyPeers({ includePaired: true })) {
+      handleCandidate(p);
     }
   }
 

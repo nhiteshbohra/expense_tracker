@@ -5,6 +5,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.10] - 2026-11-30
+### Changed
+- **Automatic Bidirectional Sync on Appearance & Edits (Desktop & Android)**:
+  - Upgraded `public/assets/js/localStore.js` with full operation-log tracking (`syncOperations`, `syncVector`, `CREATE`/`UPDATE`/`DELETE`) and WebCrypto HMAC-signed `/api/sync/handshake` -> `/api/sync/pull` -> `/api/sync/push` synchronization so Android ↔ Desktop and Android ↔ Android sync encrypted deltas automatically without duplicate entries.
+  - Added UDP peer wakeups (`window.__onUdpPeerSeen`) in `MainActivity.java` `startUdpBeaconResponder`, automatic background sync triggers in `public/assets/js/app.js` (startup, `rupeetrack:data-changed`, app focus/`visibilitychange`, online reconnect, and 15s polling), and debounced `app.locals.triggerPairedAutoSync` on Desktop transaction mutations (`server.js`, `transactionController.js`, `syncController.js`).
+
+### Fixed
+- **Exclude Already-Paired Devices from Find Nearby Devices**:
+  - Updated `src/services/discoveryService.js` (`getNearbyPeers`, `scanLanPeers`), `src/controllers/syncController.js`, `public/assets/js/localStore.js` (`discoverNearby`), and `public/assets/js/app.js` (`renderNearby`) so devices whose status is already `Paired` no longer reappear in Find Nearby Devices with a `"Re-pair"` button; instead, discovering a paired peer silently refreshes its IP/port and triggers background auto-sync.
+- **Fixed Android `syncPeer` Unreachable Crash & Thin-Client Hijack**:
+  - Fixed `if (h.ok)` `ReferenceError` -> `if (res.ok)` inside `localStore.syncPeer`, verified remote `device_id === peer.device_id` before syncing, filtered `127.0.0.1`/self IPs, prevented overwriting `mm_server_url` during P2P sync, and coalesced concurrent syncs per peer (`_syncInFlight`).
+
 ## [1.2.9] - 2026-11-29
 ### Changed
 - **Calendar UI Upgrade (Desktop & Android)**:
