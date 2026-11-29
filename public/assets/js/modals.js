@@ -5,14 +5,55 @@ import { api } from './api.js';
 import { evaluateExpression } from './calculator.js';
 import { parseFinancialSms } from './smsParser.js';
 
+const modalStack = [];
+
 export function openModal(id) {
   const el = document.getElementById(id);
-  if (el) el.classList.add('open');
+  if (!el) return;
+  const idx = modalStack.indexOf(id);
+  if (idx !== -1) modalStack.splice(idx, 1);
+  modalStack.push(id);
+  el.style.zIndex = id === 'passcode-lock-overlay' ? '9999' : String(1000 + modalStack.length * 10);
+  el.classList.add('open');
+  document.body.style.overflow = 'hidden';
 }
 
 export function closeModal(id) {
   const el = document.getElementById(id);
-  if (el) el.classList.remove('open');
+  if (el) {
+    el.classList.remove('open');
+    el.style.zIndex = '';
+  }
+  const idx = modalStack.indexOf(id);
+  if (idx !== -1) modalStack.splice(idx, 1);
+  if (id === 'modal-join-pairing' && typeof window.__stopQrScanner === 'function') {
+    window.__stopQrScanner();
+  }
+  if (modalStack.length === 0 && !document.querySelector('.modal-overlay.open')) {
+    document.body.style.overflow = '';
+  }
+}
+
+export function closeTopModal() {
+  if (document.getElementById('passcode-lock-overlay')?.classList.contains('open')) {
+    return true;
+  }
+  while (modalStack.length > 0) {
+    const topId = modalStack[modalStack.length - 1];
+    const el = document.getElementById(topId);
+    if (el && el.classList.contains('open')) {
+      closeModal(topId);
+      return true;
+    }
+    modalStack.pop();
+  }
+  const openModals = Array.from(document.querySelectorAll('.modal-overlay.open'))
+    .filter((m) => m.id !== 'passcode-lock-overlay');
+  if (openModals.length > 0) {
+    closeModal(openModals[openModals.length - 1].id);
+    return true;
+  }
+  return false;
 }
 
 export function getOrderedCategories(type = null) {
@@ -133,11 +174,13 @@ export function setTxnType(type) {
   const targetWrap = document.getElementById('field-transfer-target');
   const feeWrap = document.getElementById('field-transfer-fee');
   const splitWrap = document.getElementById('field-txn-split');
+  const recWrap = document.getElementById('field-txn-recurring');
   const labelWallet = document.getElementById('label-wallet');
   if (catWrap) catWrap.style.display = isTransfer ? 'none' : 'flex';
   if (targetWrap) targetWrap.style.display = isTransfer ? 'flex' : 'none';
   if (feeWrap) feeWrap.style.display = isTransfer ? 'flex' : 'none';
   if (splitWrap) splitWrap.style.display = (type === 'Expense' && !state.editingTxnId) ? 'flex' : 'none';
+  if (recWrap) recWrap.style.display = (!isTransfer && !state.editingTxnId) ? 'flex' : 'none';
   if (labelWallet) labelWallet.textContent = isTransfer ? 'From Wallet' : 'Wallet';
   if (!isTransfer) syncTxnCategoryUI();
   syncTxnWalletUI();
@@ -167,9 +210,10 @@ export function applyParsedSmsToModal(rawText) {
 }
 
 export function openTxnModal(type = 'Expense', existingTxn = null) {
-  state.editingTxnId = existingTxn ? existingTxn.id : null;
+  state.editingTxnId = existingTxn && existingTxn.id ? existingTxn.id : null;
   state.pendingDupSignature = null;
-  document.getElementById('modal-txn-heading').textContent = existingTxn ? 'Edit Transaction' : 'Log Transaction';
+  const isEdit = Boolean(state.editingTxnId);
+  document.getElementById('modal-txn-heading').textContent = isEdit ? 'Edit Transaction' : 'Log Transaction';
   setTxnType(existingTxn ? existingTxn.type : type);
 
   const calcInput = document.getElementById('calc-input');
@@ -181,20 +225,30 @@ export function openTxnModal(type = 'Expense', existingTxn = null) {
   const recToggle = document.getElementById('txn-recurring-toggle');
   const recFreq = document.getElementById('txn-recurring-freq');
   const recAutoWrap = document.getElementById('txn-recurring-autopost-wrap');
+  const recAutoPost = document.getElementById('txn-recurring-autopost');
   const splitToggle = document.getElementById('txn-split-toggle');
   const splitPanel = document.getElementById('txn-split-panel');
   const splitPerson = document.getElementById('txn-split-person');
+  const splitWays = document.getElementById('txn-split-ways');
+  const splitCustomWrap = document.getElementById('txn-split-custom-wrap');
   const splitMyShare = document.getElementById('txn-split-myshare');
+  const splitPreview = document.getElementById('txn-split-preview');
   const smsPanel = document.getElementById('sms-paste-panel');
-  if (recWrap) recWrap.style.display = existingTxn ? 'none' : 'flex';
+  const smsInput = document.getElementById('sms-paste-input');
+  if (recWrap) recWrap.style.display = (!isEdit && state.txnType !== 'Transfer') ? 'flex' : 'none';
   if (recToggle) recToggle.checked = false;
   if (recFreq) recFreq.style.display = 'none';
   if (recAutoWrap) recAutoWrap.style.display = 'none';
+  if (recAutoPost) recAutoPost.checked = false;
   if (splitToggle) splitToggle.checked = false;
   if (splitPanel) splitPanel.classList.remove('open');
   if (splitPerson) splitPerson.value = '';
+  if (splitWays) splitWays.value = '2';
+  if (splitCustomWrap) splitCustomWrap.style.display = 'none';
   if (splitMyShare) splitMyShare.value = '';
+  if (splitPreview) splitPreview.textContent = 'Enter total amount and friend name to preview split';
   if (smsPanel) smsPanel.classList.remove('open');
+  if (smsInput) smsInput.value = '';
 
   if (existingTxn) {
     calcInput.value = String(existingTxn.amount);
@@ -209,7 +263,8 @@ export function openTxnModal(type = 'Expense', existingTxn = null) {
     if (existingTxn.category && existingTxn.type !== 'Transfer') {
       syncTxnCategoryUI(existingTxn.category);
     }
-    const d = new Date(existingTxn.date);
+    const parsedDate = new Date(existingTxn.date);
+    const d = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
     dtInput.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   } else {
     calcInput.value = '';
@@ -222,7 +277,7 @@ export function openTxnModal(type = 'Expense', existingTxn = null) {
   }
   syncTxnWalletUI();
   openModal('modal-txn');
-  if (!existingTxn) {
+  if (!isEdit) {
     setTimeout(() => calcInput?.focus(), 60);
   }
 }
@@ -316,14 +371,29 @@ export function bindModalHandlers(onDataChanged) {
   document.getElementById('btn-pick-transfer-wallet')?.addEventListener('click', () => {
     openWalletPicker('txn-transfer-wallet', 'To Wallet');
   });
+  document.querySelectorAll('.modal-overlay').forEach((overlay) => {
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay && overlay.id !== 'passcode-lock-overlay') {
+        closeModal(overlay.id);
+      }
+    });
+  });
+
   document.getElementById('txn-recurring-toggle')?.addEventListener('change', (e) => {
     const freq = document.getElementById('txn-recurring-freq');
     const autoWrap = document.getElementById('txn-recurring-autopost-wrap');
     if (freq) freq.style.display = e.target.checked ? 'inline-block' : 'none';
     if (autoWrap) autoWrap.style.display = e.target.checked ? 'inline-flex' : 'none';
+    if (e.target.checked) {
+      const splitToggle = document.getElementById('txn-split-toggle');
+      if (splitToggle && splitToggle.checked) {
+        splitToggle.checked = false;
+        document.getElementById('txn-split-panel')?.classList.remove('open');
+      }
+    }
   });
 
-  // SMS / UPI Quick-Parse
+  // SMS / UPI Quick-Parse (silently check clipboard first; only show error on explicit Parse & Fill)
   document.getElementById('btn-parse-sms')?.addEventListener('click', async () => {
     const panel = document.getElementById('sms-paste-panel');
     const input = document.getElementById('sms-paste-input');
@@ -331,9 +401,12 @@ export function bindModalHandlers(onDataChanged) {
       if (navigator.clipboard && navigator.clipboard.readText) {
         const clip = await navigator.clipboard.readText();
         if (clip && clip.trim().length > 4) {
-          const ok = applyParsedSmsToModal(clip);
-          if (ok) return;
-          if (input) input.value = clip;
+          const check = parseFinancialSms(clip);
+          if (check.parsed) {
+            applyParsedSmsToModal(clip);
+            return;
+          }
+          if (input && !input.value.trim()) input.value = clip;
         }
       }
     } catch (_) {}
@@ -375,7 +448,17 @@ export function bindModalHandlers(onDataChanged) {
   }
   document.getElementById('txn-split-toggle')?.addEventListener('change', (e) => {
     document.getElementById('txn-split-panel')?.classList.toggle('open', e.target.checked);
-    if (e.target.checked) updateSplitPreview();
+    if (e.target.checked) {
+      const recToggle = document.getElementById('txn-recurring-toggle');
+      if (recToggle && recToggle.checked) {
+        recToggle.checked = false;
+        const freq = document.getElementById('txn-recurring-freq');
+        const autoWrap = document.getElementById('txn-recurring-autopost-wrap');
+        if (freq) freq.style.display = 'none';
+        if (autoWrap) autoWrap.style.display = 'none';
+      }
+      updateSplitPreview();
+    }
   });
   ['calc-input', 'txn-split-person', 'txn-split-ways', 'txn-split-myshare'].forEach((id) => {
     document.getElementById(id)?.addEventListener('input', updateSplitPreview);

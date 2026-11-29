@@ -7,6 +7,7 @@ import { renderCharts } from './charts.js';
 import {
   openModal,
   closeModal,
+  closeTopModal,
   setTxnType,
   openTxnModal,
   openTxnDetailModal,
@@ -19,6 +20,26 @@ import {
   syncTxnWalletUI,
   applyParsedSmsToModal
 } from './modals.js';
+
+function isCapacitorNative() {
+  return typeof window !== 'undefined' && Boolean(
+    window.Capacitor &&
+    typeof window.Capacitor.isNativePlatform === 'function' &&
+    window.Capacitor.isNativePlatform()
+  );
+}
+
+function formatOrdinalDay(day) {
+  const n = Number(day);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  const mod10 = n % 10;
+  if (mod10 === 1) return `${n}st`;
+  if (mod10 === 2) return `${n}nd`;
+  if (mod10 === 3) return `${n}rd`;
+  return `${n}th`;
+}
 
 const VIEW_TITLES = {
   dashboard: 'Statistic',
@@ -83,7 +104,7 @@ function switchView(viewName) {
   const titleEl = document.getElementById('topbar-view-title');
   if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || 'Overview';
   const mobTitleEl = document.getElementById('mobile-topbar-title');
-  if (mobTitleEl) mobTitleEl.textContent = VIEW_TITLES[viewName] || 'Money Manager';
+  if (mobTitleEl) mobTitleEl.textContent = VIEW_TITLES[viewName] || 'RupeeTrack';
 
   if (viewName === 'dashboard') renderCharts();
   if (viewName === 'calendar') renderCalendar();
@@ -213,20 +234,28 @@ async function loadDevicesAndSyncView() {
         openModal('modal-rename-device');
       }));
       devList.querySelectorAll('.btn-dev-pause').forEach((b) => b.addEventListener('click', async () => {
-        await api.pauseDevice(b.dataset.id);
-        loadDevicesAndSyncView();
+        try {
+          await api.pauseDevice(b.dataset.id);
+          loadDevicesAndSyncView();
+        } catch (err) { showToast('!', err.message); }
       }));
       devList.querySelectorAll('.btn-dev-resume').forEach((b) => b.addEventListener('click', async () => {
-        await api.resumeDevice(b.dataset.id);
-        loadDevicesAndSyncView();
+        try {
+          await api.resumeDevice(b.dataset.id);
+          loadDevicesAndSyncView();
+        } catch (err) { showToast('!', err.message); }
       }));
       devList.querySelectorAll('.btn-dev-revoke').forEach((b) => b.addEventListener('click', async () => {
-        await api.revokeDevice(b.dataset.id);
-        loadDevicesAndSyncView();
+        try {
+          await api.revokeDevice(b.dataset.id);
+          loadDevicesAndSyncView();
+        } catch (err) { showToast('!', err.message); }
       }));
       devList.querySelectorAll('.btn-dev-delete').forEach((b) => b.addEventListener('click', async () => {
-        await api.deleteDevice(b.dataset.id);
-        loadDevicesAndSyncView();
+        try {
+          await api.deleteDevice(b.dataset.id);
+          loadDevicesAndSyncView();
+        } catch (err) { showToast('!', err.message); }
       }));
     }
 
@@ -250,9 +279,11 @@ async function loadDevicesAndSyncView() {
         `).join('');
 
       confList.querySelectorAll('.btn-conf-res').forEach((b) => b.addEventListener('click', async () => {
-        await api.resolveConflict(b.dataset.id, { choice: b.dataset.choice });
-        loadAllData();
-        loadDevicesAndSyncView();
+        try {
+          await api.resolveConflict(b.dataset.id, { choice: b.dataset.choice });
+          loadAllData();
+          loadDevicesAndSyncView();
+        } catch (err) { showToast('!', err.message); }
       }));
     }
 
@@ -263,7 +294,7 @@ async function loadDevicesAndSyncView() {
         : backups.map((bk) => `
           <div class="txn-item">
             <div class="txn-info">
-              <div class="txn-memo">${escapeHtml(bk.file_path.split('/').pop())}</div>
+              <div class="txn-memo">${escapeHtml(String(bk.file_path || '').split(/[\\/]/).pop() || 'Backup')}</div>
               <div class="txn-meta">${bk.record_count} records · ${formatDate(bk.created_at)}</div>
             </div>
             <span class="txn-badge">AES-256-GCM</span>
@@ -356,7 +387,7 @@ function renderSummary() {
 }
 
 function renderWallets() {
-  const mask = (v) => (state.hideBalances ? '₹ ••••••' : formatINR(v));
+  const mask = (v) => (state.hideBalances ? `${getCurrencySymbol()} ••••••` : formatINR(v));
   const activeWallets = state.wallets.filter((w) => !w.archived);
   const totalWalletBal = activeWallets.filter((w) => !w.exclude_from_total).reduce((sum, w) => sum + Number(w.current_balance || 0), 0);
   const heroEl = document.getElementById('wallet-hero-balance');
@@ -367,10 +398,13 @@ function renderWallets() {
       const limit = Number(w.credit_limit || 0);
       let ccBlock = '';
       if (limit > 0) {
-        const used = Math.max(0, Number(w.current_balance) < 0 ? Math.abs(Number(w.current_balance)) : Number(w.total_expense || 0));
+        const used = Math.max(0, -Number(w.current_balance || 0));
         const pct = Math.min(100, Math.round((used / limit) * 1000) / 10);
         const barCls = pct >= 80 ? 'danger' : pct >= 50 ? 'warn' : '';
-        const cycleInfo = w.due_day ? `Due ${w.due_day}th` : (w.billing_day ? `Bill ${w.billing_day}th` : '');
+        const cycleParts = [];
+        if (w.billing_day) cycleParts.push(`Bill ${formatOrdinalDay(w.billing_day)}`);
+        if (w.due_day) cycleParts.push(`Due ${formatOrdinalDay(w.due_day)}`);
+        const cycleInfo = cycleParts.join(' · ');
         ccBlock = `
           <div class="cc-util-wrap">
             <div class="cc-util-meta tabular"><span>Limit ${mask(limit)} (${pct}%)</span><span>${escapeHtml(cycleInfo)}</span></div>
@@ -533,12 +567,17 @@ window.__showUndoDelete = showUndoDelete;
 function updateBulkBarUI() {
   const bar = document.getElementById('ledger-bulk-bar');
   const countEl = document.getElementById('bulk-selected-count');
+  const selAllBtn = document.getElementById('btn-bulk-select-all');
   const selectedCount = (state.selectedTxnIds && state.selectedTxnIds.size) || 0;
   if (bar) bar.classList.toggle('open', Boolean(state.bulkMode));
   if (countEl) countEl.textContent = `${selectedCount} selected`;
+  if (selAllBtn) {
+    const allSelected = state.transactions.length > 0 && selectedCount >= state.transactions.length;
+    selAllBtn.textContent = allSelected ? 'Deselect All' : 'Select All';
+  }
 }
 
-function renderTxnRow(t, allowBulk = false) {
+function renderTxnRow(t, allowBulk = false, readOnly = false) {
   const sign = t.type === 'Expense' ? '-' : t.type === 'Income' ? '+' : '';
   const icon = SVG_ICONS[t.type] || SVG_ICONS.Expense;
   const subText =
@@ -549,6 +588,12 @@ function renderTxnRow(t, allowBulk = false) {
   const chkHtml = allowBulk && state.bulkMode
     ? `<input type="checkbox" class="txn-select-chk" data-select-id="${t.id}" ${checked} />`
     : '';
+  const actionsHtml = readOnly
+    ? ''
+    : `<div class="txn-actions">
+          <button class="btn-icon-sm btn-edit-txn" title="Edit" data-id="${t.id}">${SVG_ICONS.Edit}</button>
+          <button class="btn-icon-sm btn-del-txn" title="Delete" data-id="${t.id}">${SVG_ICONS.Trash}</button>
+        </div>`;
 
   return `
     <div class="txn-item" data-txn-id="${t.id}">
@@ -565,21 +610,18 @@ function renderTxnRow(t, allowBulk = false) {
       </div>
       <div class="txn-right">
         <div class="txn-amount ${escapeHtml(t.type)}">${sign}${formatINR(t.amount)}</div>
-        <div class="txn-actions">
-          <button class="btn-icon-sm btn-edit-txn" title="Edit" data-id="${t.id}">${SVG_ICONS.Edit}</button>
-          <button class="btn-icon-sm btn-del-txn" title="Delete" data-id="${t.id}">${SVG_ICONS.Trash}</button>
-        </div>
+        ${actionsHtml}
       </div>
     </div>
   `;
 }
 
-function renderTransactionList(txns, grouped = false, allowBulk = false) {
+function renderTransactionList(txns, grouped = false, allowBulk = false, readOnly = false) {
   if (!txns || txns.length === 0) {
     return '<div style="text-align:center; padding:32px 16px; color:var(--text-dim); font-size:13.5px;"><strong>No Record</strong><br/>Tap the + button to add your first record.</div>';
   }
   if (!grouped) {
-    return txns.map((t) => renderTxnRow(t, allowBulk)).join('');
+    return txns.map((t) => renderTxnRow(t, allowBulk, readOnly)).join('');
   }
   const groups = new Map();
   txns.forEach((t) => {
@@ -601,7 +643,7 @@ function renderTransactionList(txns, grouped = false, allowBulk = false) {
             <span>${escapeHtml(label)}</span>
             <span class="tabular" style="color:${net >= 0 ? 'var(--income)' : 'var(--expense)'};">${net >= 0 ? '+' : '-'}${formatINR(Math.abs(net))}</span>
           </div>
-          ${items.map((t) => renderTxnRow(t, allowBulk)).join('')}
+          ${items.map((t) => renderTxnRow(t, allowBulk, readOnly)).join('')}
         </div>
       `;
     })
@@ -838,8 +880,10 @@ function renderBudgets() {
 
   container.querySelectorAll('.btn-del-budget').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await api.deleteBudget(Number(btn.dataset.id));
-      await loadAllData();
+      try {
+        await api.deleteBudget(Number(btn.dataset.id));
+        await loadAllData();
+      } catch (err) { showToast('!', err.message); }
     });
   });
 }
@@ -885,8 +929,10 @@ function renderGoals() {
   });
   container.querySelectorAll('.btn-del-goal').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await api.deleteGoal(Number(btn.dataset.id));
-      await loadAllData();
+      try {
+        await api.deleteGoal(Number(btn.dataset.id));
+        await loadAllData();
+      } catch (err) { showToast('!', err.message); }
     });
   });
 }
@@ -934,8 +980,10 @@ function renderDebts() {
   });
   container.querySelectorAll('.btn-del-debt').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await api.deleteDebt(Number(btn.dataset.id));
-      await loadAllData();
+      try {
+        await api.deleteDebt(Number(btn.dataset.id));
+        await loadAllData();
+      } catch (err) { showToast('!', err.message); }
     });
   });
 }
@@ -985,23 +1033,29 @@ function renderRecurring() {
   });
   container.querySelectorAll('.btn-autopost-rec').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const active = btn.dataset.active === '1';
-      const nextAuto = btn.dataset.auto !== '1';
-      await api.toggleRecurring(Number(btn.dataset.id), active, nextAuto);
-      await loadAllData();
+      try {
+        const active = btn.dataset.active === '1';
+        const nextAuto = btn.dataset.auto !== '1';
+        await api.toggleRecurring(Number(btn.dataset.id), active, nextAuto);
+        await loadAllData();
+      } catch (err) { showToast('!', err.message); }
     });
   });
   container.querySelectorAll('.btn-toggle-rec').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const nextActive = btn.dataset.active !== '1';
-      await api.toggleRecurring(Number(btn.dataset.id), nextActive);
-      await loadAllData();
+      try {
+        const nextActive = btn.dataset.active !== '1';
+        await api.toggleRecurring(Number(btn.dataset.id), nextActive);
+        await loadAllData();
+      } catch (err) { showToast('!', err.message); }
     });
   });
   container.querySelectorAll('.btn-del-rec').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await api.deleteRecurring(Number(btn.dataset.id));
-      await loadAllData();
+      try {
+        await api.deleteRecurring(Number(btn.dataset.id));
+        await loadAllData();
+      } catch (err) { showToast('!', err.message); }
     });
   });
 }
@@ -1059,8 +1113,10 @@ function renderTags() {
 
   container.querySelectorAll('.btn-del-tag').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await api.deleteTag(Number(btn.dataset.id));
-      await loadAllData();
+      try {
+        await api.deleteTag(Number(btn.dataset.id));
+        await loadAllData();
+      } catch (err) { showToast('!', err.message); }
     });
   });
 }
@@ -1099,6 +1155,7 @@ async function applyFilters() {
     });
     state.transactions = res.transactions || [];
     state.totalTransactions = res.total || state.transactions.length;
+    state.selectedTxnIds = new Set();
     renderTransactions();
   } catch (err) {
     showToast('!', err.message);
@@ -1201,10 +1258,12 @@ async function renderYearlyManager() {
       btn.addEventListener('click', async () => {
         try {
           const res = await api.getYearTransactions(btn.dataset.key, mode);
+          const isClosed = res.status === 'Closed';
           document.getElementById('mod-detail-title').textContent = `${res.periodKey} (${res.status})`;
-          document.getElementById('mod-detail-summary').innerHTML = `<div style="font-size:13px; color:var(--text-dim);">${res.transactions.length} transaction(s) in ${escapeHtml(res.periodKey)}</div>`;
+          document.getElementById('mod-detail-summary').innerHTML = `<div style="font-size:13px; color:var(--text-dim);">${res.transactions.length} transaction(s) in ${escapeHtml(res.periodKey)}${isClosed ? ' · Read-only archive' : ''}</div>`;
           const detList = document.getElementById('mod-detail-txns');
-          detList.innerHTML = renderTransactionList(res.transactions, true, false);
+          detList.innerHTML = renderTransactionList(res.transactions, true, false, isClosed);
+          if (!isClosed) bindTxnRowActions(detList);
           openModal('modal-module-detail');
         } catch (err) { showToast('!', err.message); }
       });
@@ -1603,11 +1662,17 @@ window.addEventListener('DOMContentLoaded', () => {
     b.addEventListener('click', () => {
       const tab = b.dataset.statsTab;
       document.querySelectorAll('[data-stats-tab]').forEach((x) => x.classList.toggle('active', x === b));
+      const overviewGrid = document.getElementById('charts-overview-grid');
       const catPanel = document.getElementById('panel-chart-category');
       const trendPanel = document.getElementById('panel-chart-trend');
       const nwPanel = document.getElementById('panel-chart-networth');
       const weekPanel = document.getElementById('panel-stats-weekly');
-      if (catPanel) catPanel.style.display = (tab === 'weekly' || tab === 'networth') ? 'none' : 'block';
+      const showOverviewGrid = tab === 'all' || tab === 'category';
+      if (overviewGrid) {
+        overviewGrid.style.display = showOverviewGrid ? '' : 'none';
+        overviewGrid.classList.toggle('single-col', tab === 'category');
+      }
+      if (catPanel) catPanel.style.display = showOverviewGrid ? 'block' : 'none';
       if (trendPanel) trendPanel.style.display = tab === 'all' ? 'block' : 'none';
       if (nwPanel) nwPanel.style.display = tab === 'networth' ? 'block' : 'none';
       if (weekPanel) weekPanel.style.display = tab === 'weekly' ? 'block' : 'none';
@@ -1735,9 +1800,24 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     renderTransactions();
   });
-  document.getElementById('btn-bulk-delete')?.addEventListener('click', async () => {
+  const bulkDelBtn = document.getElementById('btn-bulk-delete');
+  bulkDelBtn?.addEventListener('click', async () => {
     const ids = Array.from(state.selectedTxnIds || []);
-    if (ids.length === 0) return;
+    if (ids.length === 0) {
+      showToast('ℹ', 'Select at least one transaction first');
+      return;
+    }
+    if (bulkDelBtn.dataset.confirming !== '1') {
+      bulkDelBtn.dataset.confirming = '1';
+      bulkDelBtn.textContent = `Confirm Delete (${ids.length})?`;
+      setTimeout(() => {
+        bulkDelBtn.dataset.confirming = '0';
+        bulkDelBtn.textContent = 'Delete';
+      }, 4500);
+      return;
+    }
+    bulkDelBtn.dataset.confirming = '0';
+    bulkDelBtn.textContent = 'Delete';
     try {
       await api.bulkTransactions({ action: 'delete', ids });
       state.bulkMode = false;
@@ -1749,7 +1829,10 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('btn-bulk-category')?.addEventListener('click', () => {
     const ids = Array.from(state.selectedTxnIds || []);
-    if (ids.length === 0) return;
+    if (ids.length === 0) {
+      showToast('ℹ', 'Select at least one transaction first');
+      return;
+    }
     const cats = getOrderedCategories();
     openOptionPicker({
       title: `Set Category (${ids.length} selected)`,
@@ -1766,7 +1849,10 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('btn-bulk-tag')?.addEventListener('click', () => {
     const ids = Array.from(state.selectedTxnIds || []);
-    if (ids.length === 0) return;
+    if (ids.length === 0) {
+      showToast('ℹ', 'Select at least one transaction first');
+      return;
+    }
     const tags = state.tags || [];
     if (tags.length === 0) {
       showToast('!', 'Create a tag first in Budgets & Goals → Tags');
@@ -1847,8 +1933,15 @@ window.addEventListener('DOMContentLoaded', () => {
     syncPassSub();
     closeModal('modal-set-passcode');
   });
+  document.getElementById('set-passcode-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('btn-save-passcode')?.click();
+    }
+  });
   if (localStorage.getItem('mm_passcode')) {
     openModal('passcode-lock-overlay');
+    setTimeout(() => document.getElementById('unlock-passcode-input')?.focus(), 80);
   }
 
   // Auto-Lock Idle Timeout & Android Biometric Unlock
@@ -1885,7 +1978,13 @@ window.addEventListener('DOMContentLoaded', () => {
     if (mins > 0 && localStorage.getItem('mm_passcode')) {
       const overlay = document.getElementById('passcode-lock-overlay');
       if (overlay && !overlay.classList.contains('open') && Date.now() - lastUserActivity >= mins * 60 * 1000) {
+        const inp = document.getElementById('unlock-passcode-input');
+        if (inp) inp.value = '';
         openModal('passcode-lock-overlay');
+        setTimeout(() => inp?.focus(), 60);
+        if (localStorage.getItem('mm_biometric') === '1' && hasNativeBiometric()) {
+          setTimeout(() => window.RupeeTrackBiometric.authenticate(), 200);
+        }
       }
     }
   }, 15000);
@@ -1932,7 +2031,7 @@ window.addEventListener('DOMContentLoaded', () => {
           : 'Default app folder (Syncthing / Drive ready)';
       }
       const inp = document.getElementById('backup-dir-input');
-      if (inp && settings.auto_backup_dir) inp.value = settings.auto_backup_dir;
+      if (inp) inp.value = settings.auto_backup_dir || '';
     } catch (_) {}
   };
   refreshBackupDirLabel();
@@ -1946,6 +2045,7 @@ window.addEventListener('DOMContentLoaded', () => {
       await api.updateSettings({ auto_backup_dir: dirPath });
       closeModal('modal-backup-dir');
       await refreshBackupDirLabel();
+      showToast('✓', dirPath ? 'Auto-backup folder updated' : 'Auto-backup folder reset to default');
     } catch (err) {
       showToast('!', err.message);
     }
@@ -1969,10 +2069,16 @@ window.addEventListener('DOMContentLoaded', () => {
       showToast('!', 'Incorrect PIN');
     }
   });
+  document.getElementById('unlock-passcode-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('btn-unlock-passcode')?.click();
+    }
+  });
 
   let updateInProgress = false;
   let lastUpdateInfo = null;
-  const APP_FALLBACK_VERSION = '1.2.0';
+  const APP_FALLBACK_VERSION = '1.2.1';
 
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');
@@ -2095,6 +2201,13 @@ window.addEventListener('DOMContentLoaded', () => {
         title: `Installing ${info.latestVersion} & restarting…`,
         detail: 'Approve any system password prompt if shown. RupeeTrack will reopen automatically.'
       });
+      setTimeout(() => {
+        if (updateInProgress) {
+          updateInProgress = false;
+          setUpdateButtonsDisabled(false);
+          setUpdateStatus(`Version ${APP_FALLBACK_VERSION} — Tap to retry`, 'Update App');
+        }
+      }, 20000);
     } else {
       setUpdateStatus(`Downloaded to ${res.path}`, 'Update Ready');
       setUpdateModalState({
@@ -2255,20 +2368,14 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   window.__handleAndroidBack = () => {
-    const openModals = Array.from(document.querySelectorAll('.modal-overlay.open'));
-    if (openModals.length > 0) {
-      const topModal = openModals[openModals.length - 1];
-      if (topModal.id === 'passcode-lock-overlay') return true;
-      closeModal(topModal.id);
-      return true;
-    }
+    if (closeTopModal()) return true;
     if (state.currentView !== 'dashboard') {
       switchView('dashboard');
       return true;
     }
     return false;
   };
-  document.getElementById('btn-add-category').addEventListener('click', () => openModal('modal-category'));
+  document.getElementById('btn-add-category').addEventListener('click', () => openCategoryForm());
   document.getElementById('btn-add-tag').addEventListener('click', () => openModal('modal-tag'));
 
   const populateCatParentSelect = (type, excludeId = null) => {
@@ -2495,19 +2602,24 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   document.addEventListener('keydown', (e) => {
-    const tag = (e.target && e.target.tagName) || '';
+    if (document.getElementById('passcode-lock-overlay')?.classList.contains('open')) return;
     if (e.key === 'Escape') {
-      document.querySelectorAll('.modal-overlay.open').forEach((m) => m.classList.remove('open'));
+      closeTopModal();
       return;
     }
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.querySelector('.modal-overlay.open')) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || e.target?.isContentEditable) return;
     if (e.key === 'n' || e.key === 'N') {
       e.preventDefault();
       openTxnModal('Expense');
     } else if (e.key === '/') {
       e.preventDefault();
       switchView('transactions');
-      document.getElementById('search-input').focus();
+      const fb = document.getElementById('ledger-filter-bar');
+      if (fb) fb.classList.add('open');
+      document.getElementById('search-input')?.focus();
     }
   });
 
@@ -2563,14 +2675,14 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!panel || !list) return;
     panel.style.display = 'block';
     if (status) status.textContent = 'Scanning Wi-Fi...';
-    list.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">Looking for Money Manager devices on your Wi-Fi...</span>';
+    list.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">Looking for RupeeTrack devices on your Wi-Fi...</span>';
 
     const renderNearby = (items) => {
       if (!items || items.length === 0) return;
       list.innerHTML = items.map((d) => `
         <div class="wallet-card">
           <div class="wallet-top">
-            <span class="wallet-name">${escapeHtml(d.device_name || 'Money Manager')}</span>
+            <span class="wallet-name">${escapeHtml(d.device_name || 'RupeeTrack')}</span>
             <span class="txn-badge">${escapeHtml(d.platform || 'PC')}</span>
           </div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
@@ -2632,6 +2744,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (startBtn) startBtn.style.display = 'inline-flex';
     if (stopBtn) stopBtn.style.display = 'none';
   }
+  window.__stopQrScanner = stopQrScanner;
 
   async function startQrScanner() {
     const box = document.getElementById('qr-scanner-box');

@@ -1,6 +1,6 @@
 {
   "name": "rupeetrack",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Cross-platform RupeeTrack Expense Tracker with modular Express/SQLite backend and native desktop/Android frontend",
   "main": "server.js",
   "scripts": {

@@ -3,9 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Money Manager &mdash; Expense Tracker</title>
+  <title>RupeeTrack &mdash; Expense Tracker</title>
   <link rel="icon" type="image/png" href="/assets/icons/favicon.png" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#0f172a" />
+  <script>
+    (function(){
+      try {
+        var t = localStorage.getItem('mm_theme');
+        if (t === 'dark' || t === 'light') {
+          document.documentElement.setAttribute('data-theme', t);
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch(e) {}
+    })();
+  </script>
   <meta name="description" content="Cross-platform expense tracker with offline auto-sync, wallets, budgets, and goals." />
   <link rel="stylesheet" href="/assets/css/styles.css" />
   <script defer src="/assets/js/vendor/chart.umd.min.js"></script>
@@ -19,9 +32,9 @@
     <aside class="sidebar">
       <div class="sidebar-top">
         <div class="brand">
-          <img src="/assets/icons/favicon.png" alt="Money Manager logo" class="brand-mark" style="object-fit:cover; background:#0f172a;" />
+          <img src="/assets/icons/favicon.png" alt="RupeeTrack logo" class="brand-mark" style="object-fit:cover; background:#0f172a;" />
           <div>
-            <div class="brand-title">Money Manager</div>
+            <div class="brand-title">RupeeTrack</div>
             <div class="brand-sub">Personal Finance</div>
           </div>
         </div>
@@ -79,7 +92,7 @@
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <span class="mobile-brand" id="mobile-topbar-title">Money Manager</span>
+          <span class="mobile-brand" id="mobile-topbar-title">RupeeTrack</span>
           <span class="topbar-title" id="topbar-view-title">Overview</span>
         </div>
         <div class="topbar-right">
@@ -143,10 +156,10 @@
               <button type="button" class="btn btn-secondary btn-sm analytics-preset-btn" data-analytics-range="fy">FY (Apr–Mar)</button>
             </div>
             <div class="analytics-preset-group">
-              <select id="analytics-year-select" class="select-field" style="width:auto; padding:6px 26px 6px 10px; font-size:12.5px;" title="Filter calculations by Year">
+              <select id="analytics-year-select" class="select-field select-sm" title="Filter calculations by Year">
                 <option value="">All Years</option>
               </select>
-              <select id="analytics-tag-filter" class="select-field" style="width:auto; padding:6px 26px 6px 10px; font-size:12.5px;">
+              <select id="analytics-tag-filter" class="select-field select-sm">
                 <option value="">All Tags</option>
               </select>
               <button type="button" class="btn btn-secondary btn-sm" id="btn-open-yearly-manager">Yearly Books</button>
@@ -226,7 +239,7 @@
               <div class="panel-title">Transaction Ledger</div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button class="btn btn-secondary btn-sm" id="btn-ledger-select">Select</button>
-                <button class="btn btn-secondary btn-sm" id="btn-toggle-filters">Filters</button>
+                <button class="btn btn-secondary btn-sm mobile-only-btn" id="btn-toggle-filters">Filters</button>
                 <button class="btn btn-secondary btn-sm date-preset-btn" data-preset="7d">7 Days</button>
                 <button class="btn btn-secondary btn-sm date-preset-btn" data-preset="this-month">This Month</button>
                 <button class="btn btn-secondary btn-sm date-preset-btn" data-preset="last-month">Last Month</button>
@@ -483,7 +496,7 @@
               <span class="settings-chevron">&rsaquo;</span>
             </button>
             <button type="button" class="settings-row" id="btn-check-updates">
-              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.0 — Tap to check &amp; auto-install</span></div>
+              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.1 — Tap to check &amp; auto-install</span></div>
               <span class="settings-chevron">&rsaquo;</span>
             </button>
           </div>
@@ -1217,7 +1230,7 @@
         <div class="update-version-grid">
           <div class="update-version-card">
             <span class="update-version-lbl">Current Version</span>
-            <strong class="tabular" id="upd-current-ver">v1.2.0</strong>
+            <strong class="tabular" id="upd-current-ver">v1.2.1</strong>
           </div>
           <div class="update-version-card">
             <span class="update-version-lbl">Latest Release</span>

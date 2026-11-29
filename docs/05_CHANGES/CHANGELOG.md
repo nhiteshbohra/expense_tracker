@@ -5,6 +5,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-11-29
+### Fixed
+- **Dark Mode & Linux WebKitGTK Native Control Contrast**: Added `color-scheme: light dark`, inline pre-paint `<head>` theme init (eliminating white FOUC), custom SVG dropdown styling (`appearance: none` + dark `<option>`/`<optgroup>` colors) to eliminate unreadable white-on-white `<select>` boxes in Linux Tauri/WebKitGTK, dark calendar icon inversion, and WCAG AA contrast tokens across text, buttons, checkboxes, file inputs, and toasts.
+- **Broken `Update App` Crash (`isCapacitorNative`)**: Defined `isCapacitorNative()` in `public/assets/js/app.js` (fixing the `ReferenceError` that prevented **Update App** and the startup update badge from running) and added a recovery reset if a desktop OS password prompt is dismissed.
+- **Modal Stacking, Security & Keyboard Shortcuts**: Added a `modalStack` z-index manager with body scroll lock in `public/assets/js/modals.js` so child modals (`#modal-module-detail`, `#modal-txn`) always open above parent modals (`#modal-yearly-manager`, `#modal-wallet-detail`), prevented `Escape` from bypassing `#passcode-lock-overlay`, closed only the topmost modal on `Escape`/Android Back (stopping QR camera streams cleanly), and guarded `n`/`/` shortcuts against modifier keys and open modals.
+- **Layout, Charts & Interactive UX**:
+  - Aligned the Ledger `.filter-bar` into a clean 4-column desktop / 2-column mobile grid so the `Reset` button never orphans awkwardly, and made `#btn-toggle-filters` mobile-only.
+  - Upgraded `public/assets/js/charts.js` with empty-state messages, system font stack fallback, currency-formatted axes/tooltips, higher dark grid contrast, responsive mobile legend placement, and clean single-column/hidden grid layout on Overview stats tabs.
+  - Fixed `#btn-add-category` in Wallets to call `openCategoryForm()`, made archived Yearly Books transactions read-only, added 2-tap confirmation + `Select All`/`Deselect All` + filter-change reset for Bulk Ledger actions, made Split Bill and Recurring mutually exclusive, read clipboard silently on `Paste SMS`, fixed Credit Card utilization and ordinal suffixes (`1st`/`2nd`/`3rd`), added `Enter` submit on Passcode inputs, added `try/catch` guards on async UI handlers, replaced remaining `"Money Manager"` branding with `"RupeeTrack"`, and used the active currency symbol for hidden balances.
+
 ## [1.2.0] - 2026-11-29
 ### Added
 - **Yearly Books, Fresh Annual Calculations & Rollover Backup (`/api/years`)**:
