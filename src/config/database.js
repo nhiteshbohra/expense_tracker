@@ -299,6 +299,44 @@ function createSchema(db) {
       operation_count INTEGER NOT NULL DEFAULT 0,
       created_at      TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS yearly_archives (
+      id                INTEGER PRIMARY KEY AUTOINCREMENT,
+      period_key        TEXT UNIQUE NOT NULL,
+      period_type       TEXT NOT NULL CHECK(period_type IN ('calendar', 'fy')),
+      start_date        TEXT NOT NULL,
+      end_date          TEXT NOT NULL,
+      transaction_count INTEGER NOT NULL DEFAULT 0,
+      total_income      REAL NOT NULL DEFAULT 0,
+      total_expense     REAL NOT NULL DEFAULT 0,
+      net_savings       REAL NOT NULL DEFAULT 0,
+      opening_balances  TEXT NOT NULL DEFAULT '{}',
+      closing_balances  TEXT NOT NULL DEFAULT '{}',
+      backup_file_path  TEXT,
+      csv_file_path     TEXT,
+      status            TEXT NOT NULL DEFAULT 'Closed' CHECK(status IN ('Closed', 'Restored')),
+      closed_at         TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS archived_transactions (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      period_key       TEXT NOT NULL,
+      original_id      INTEGER,
+      uuid             TEXT,
+      date             TEXT NOT NULL,
+      type             TEXT NOT NULL,
+      category         TEXT NOT NULL,
+      amount           REAL NOT NULL,
+      amount_paise     INTEGER,
+      currency         TEXT NOT NULL DEFAULT 'INR',
+      memo             TEXT NOT NULL DEFAULT '',
+      notes            TEXT NOT NULL DEFAULT '',
+      fee              REAL NOT NULL DEFAULT 0,
+      wallet           TEXT NOT NULL DEFAULT 'UPI',
+      transfer_wallet  TEXT DEFAULT NULL,
+      archived_at      TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_arch_txn_period ON archived_transactions(period_key);
   `);
   try {
     db.exec('ALTER TABLE categories ADD COLUMN parent_id INTEGER DEFAULT NULL');

@@ -14,6 +14,7 @@ const { createAnalyticsRoutes } = require('./analytics');
 const { createCsvRoutes } = require('./csv');
 const { createSyncRoutes } = require('./sync');
 const { createUpdateRoutes } = require('./updates');
+const { createYearlyRoutes } = require('./yearly');
 
 function createApiRouter({ db, sseService }) {
   const router = express.Router();
@@ -51,6 +52,7 @@ function createApiRouter({ db, sseService }) {
         '/api/backups',
         '/api/tags',
         '/api/settings',
+        '/api/years',
         '/api/app/update-check',
         '/api/app/apply-update'
       ]
@@ -71,6 +73,7 @@ function createApiRouter({ db, sseService }) {
   router.use('/', createAnalyticsRoutes({ db }));
   router.use('/', createCsvRoutes({ db, sseService }));
   router.use('/', createSyncRoutes({ db, sseService }));
+  router.use('/years', createYearlyRoutes({ db, sseService }));
   router.use('/app', createUpdateRoutes());
 
   return router;

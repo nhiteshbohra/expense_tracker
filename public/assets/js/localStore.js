@@ -983,5 +983,108 @@ export const localStore = {
     if (Array.isArray(inner.debts)) db.debts = inner.debts;
     save(db);
     return { counts: { transactions: db.transactions.length } };
+  },
+  listYears: (mode = 'calendar') => {
+    const db = load();
+    const m = mode === 'fy' ? 'fy' : 'calendar';
+    const keyOf = (iso) => {
+      const y = parseInt(String(iso || '').slice(0, 4), 10);
+      const mo = parseInt(String(iso || '').slice(5, 7), 10);
+      if (!Number.isInteger(y)) return null;
+      if (m === 'fy') { const fy = mo >= 4 ? y : y - 1; return `FY${fy}-${String(fy + 1).slice(-2)}`; }
+      return String(y);
+    };
+    const boundsOf = (key) => {
+      if (/^FY\d{4}-\d{2}$/i.test(key)) {
+        const sy = parseInt(key.slice(2, 6), 10);
+        return { label: `FY ${sy}-${String(sy + 1).slice(-2)} (Apr–Mar)`, startDate: `${sy}-04-01`, endDate: `${sy + 1}-03-31`, periodType: 'fy' };
+      }
+      return { label: `${key} (Jan–Dec)`, startDate: `${key}-01-01`, endDate: `${key}-12-31`, periodType: 'calendar' };
+    };
+    const map = new Map();
+    for (const t of db.transactions || []) {
+      const k = keyOf(t.date);
+      if (!k) continue;
+      if (!map.has(k)) map.set(k, { periodKey: k, ...boundsOf(k), status: 'Active', transactionCount: 0, totalIncome: 0, totalExpense: 0 });
+      const b = map.get(k);
+      b.transactionCount += 1;
+      if (t.type === 'Income') b.totalIncome += Number(t.amount || 0);
+      if (t.type === 'Expense') b.totalExpense += Number(t.amount || 0);
+    }
+    const curK = keyOf(new Date().toISOString());
+    if (curK && !map.has(curK)) map.set(curK, { periodKey: curK, ...boundsOf(curK), status: 'Active', transactionCount: 0, totalIncome: 0, totalExpense: 0 });
+    const list = Array.from(map.values()).map((b) => ({
+      ...b,
+      totalIncome: Math.round(b.totalIncome * 100) / 100,
+      totalExpense: Math.round(b.totalExpense * 100) / 100,
+      netSavings: Math.round((b.totalIncome - b.totalExpense) * 100) / 100
+    }));
+    const closed = (db.yearlyArchives || []).filter((a) => a.status === 'Closed');
+    return [...list, ...closed].sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)));
+  },
+  getYearTransactions: (periodKey) => {
+    const db = load();
+    const arch = (db.yearlyArchives || []).find((a) => a.periodKey === periodKey && a.status === 'Closed');
+    if (arch) return { periodKey, status: 'Closed', archive: arch, transactions: arch.transactions || [] };
+    const isFy = /^FY\d{4}-\d{2}$/i.test(periodKey);
+    const start = isFy ? `${periodKey.slice(2, 6)}-04-01` : `${periodKey}-01-01`;
+    const end = isFy ? `${Number(periodKey.slice(2, 6)) + 1}-03-31T23:59:59.999Z` : `${periodKey}-12-31T23:59:59.999Z`;
+    const txns = (db.transactions || []).filter((t) => String(t.date || '') >= start && String(t.date || '') <= end);
+    return { periodKey, status: 'Active', archive: null, transactions: txns };
+  },
+  backupYear: (periodKey) => {
+    const entry = localStore.createBackup('local-auto-backup-key');
+    return { periodKey, backupFilePath: entry.filename, csvFilePath: null };
+  },
+  closeYear: (periodKey, { mode = 'calendar' } = {}) => {
+    const db = load();
+    const { transactions: txns } = localStore.getYearTransactions(periodKey);
+    if (txns.length === 0) throw new Error(`No active transactions found in ${periodKey}`);
+    localStore.createBackup('local-auto-backup-key');
+    const idSet = new Set(txns.map((t) => t.id));
+    const deltas = {};
+    let inc = 0; let exp = 0;
+    for (const t of txns) {
+      const amt = Number(t.amount || 0);
+      if (t.type === 'Income') { inc += amt; deltas[t.wallet] = (deltas[t.wallet] || 0) + amt; }
+      else if (t.type === 'Expense') { exp += amt; deltas[t.wallet] = (deltas[t.wallet] || 0) - amt; }
+      else if (t.type === 'Transfer') {
+        deltas[t.wallet] = (deltas[t.wallet] || 0) - (amt + Number(t.fee || 0));
+        if (t.transfer_wallet) deltas[t.transfer_wallet] = (deltas[t.transfer_wallet] || 0) + amt;
+      }
+    }
+    db.wallets.forEach((w) => { w.initial_balance = Math.round((Number(w.initial_balance || 0) + (deltas[w.name] || 0)) * 100) / 100; });
+    db.transactions = db.transactions.filter((t) => !idSet.has(t.id));
+    const isFy = /^FY\d{4}-\d{2}$/i.test(periodKey) || mode === 'fy';
+    const sy = isFy ? Number(periodKey.replace(/^FY/i, '').slice(0, 4)) : Number(periodKey);
+    db.yearlyArchives = db.yearlyArchives || [];
+    db.yearlyArchives.push({
+      periodKey,
+      label: isFy ? `FY ${sy}-${String(sy + 1).slice(-2)} (Apr–Mar)` : `${sy} (Jan–Dec)`,
+      periodType: isFy ? 'fy' : 'calendar',
+      startDate: isFy ? `${sy}-04-01` : `${sy}-01-01`,
+      endDate: isFy ? `${sy + 1}-03-31` : `${sy}-12-31`,
+      status: 'Closed',
+      transactionCount: txns.length,
+      totalIncome: Math.round(inc * 100) / 100,
+      totalExpense: Math.round(exp * 100) / 100,
+      netSavings: Math.round((inc - exp) * 100) / 100,
+      deltas,
+      transactions: txns,
+      closedAt: new Date().toISOString()
+    });
+    save(db);
+    return { ok: true, periodKey, archivedCount: txns.length };
+  },
+  restoreYear: (periodKey) => {
+    const db = load();
+    const arch = (db.yearlyArchives || []).find((a) => a.periodKey === periodKey && a.status === 'Closed');
+    if (!arch) throw new Error(`No closed archive found for ${periodKey}`);
+    const deltas = arch.deltas || {};
+    db.wallets.forEach((w) => { w.initial_balance = Math.round((Number(w.initial_balance || 0) - (deltas[w.name] || 0)) * 100) / 100; });
+    db.transactions = [...(arch.transactions || []), ...db.transactions];
+    arch.status = 'Restored';
+    save(db);
+    return { ok: true, periodKey, restoredCount: (arch.transactions || []).length };
   }
 };

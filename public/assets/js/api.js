@@ -456,5 +456,27 @@ export const api = {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(s)
-      }), settings)
+      }), settings),
+
+  listYears: (mode = 'calendar') =>
+    withNativeFallback('listYears', (m) => rawFetch(`/api/years?mode=${encodeURIComponent(m)}`), mode),
+  getYearTransactions: (periodKey, mode = 'calendar') =>
+    withNativeFallback('getYearTransactions', (pk, m) => rawFetch(`/api/years/${encodeURIComponent(pk)}/transactions?mode=${encodeURIComponent(m)}`), periodKey, mode),
+  backupYear: (periodKey, payload = {}) =>
+    withNativeFallback('backupYear', (pk, p) =>
+      rawFetch(`/api/years/${encodeURIComponent(pk)}/backup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), periodKey, payload),
+  closeYear: (periodKey, payload = {}) =>
+    withNativeFallback('closeYear', (pk, p) =>
+      rawFetch(`/api/years/${encodeURIComponent(pk)}/close`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p)
+      }), periodKey, payload),
+  restoreYear: (periodKey) =>
+    withNativeFallback('restoreYear', (pk) =>
+      rawFetch(`/api/years/${encodeURIComponent(pk)}/restore`, { method: 'POST' }), periodKey)
 };

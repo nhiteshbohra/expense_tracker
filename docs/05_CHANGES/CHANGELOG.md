@@ -5,6 +5,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-29
+### Added
+- **Yearly Books, Fresh Annual Calculations & Rollover Backup (`/api/years`)**:
+  - Added a **Year Selector** (`#analytics-year-select`) on Overview supporting both **Calendar Year (Jan–Dec)** and **Financial Year (Apr–Mar)** so every year has its own independent Income, Expense, Net Balance, Category, and Monthly calculations.
+  - Added **Yearly Books & Rollover** manager (`#modal-yearly-manager` in Overview & Settings) with 1-click **Backup Year** (saves encrypted `.mmbak` + plain `.csv` under `backups/yearly/<year>/`), **Close & Roll Over** (automatically creates full backups, archives the closed year into `archived_transactions` & `yearly_archives`, carries forward every wallet's exact closing balance into the new year's opening balance, and resets annual Income/Expense calculations cleanly), **View Archive**, **Export Year CSV**, and **Restore to Active**.
+  - Added full offline Android parity in `public/assets/js/localStore.js` and comprehensive integration tests in `tests/unit/yearlyService.test.js`.
+
 ## [1.1.1] - 2026-11-29
 ### Fixed
 - Added a visual **Software Update** modal (`#modal-app-update`) showing live Current vs. Latest GitHub Release comparison, release notes, automatic download/install progress when an update is available, clear "Up to date" status when already current, and a 1-click **Reinstall** / **Check Again** action.

@@ -90,3 +90,4 @@ erDiagram
 | `0001_init` | Initial base schema creation (`transactions`, `wallets`, `categories`, `budgets`, `recurring`, `debts`, `goals`, `templates`, sync & backup tables) | 2026-11-28 | Yes |
 | `0002_apk_parity_extensions` | Added `transactions.notes`, `transactions.fee`, `transactions.receipt_image`, and `wallets.archived` | 2026-11-28 | Yes |
 | `0003_v110_automation_and_credit_cards` | Added `recurring.auto_post`, `wallets.credit_limit`, `wallets.billing_day`, and `wallets.due_day` via `addColumnIfMissing` | 2026-11-28 | Yes |
+| `0004_v120_yearly_books_and_archives` | Added `yearly_archives` and `archived_transactions` tables for annual rollover, opening/closing balance snapshots, and archived year inspection/restoration | 2026-11-29 | Yes |

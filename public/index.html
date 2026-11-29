@@ -143,9 +143,13 @@
               <button type="button" class="btn btn-secondary btn-sm analytics-preset-btn" data-analytics-range="fy">FY (Apr–Mar)</button>
             </div>
             <div class="analytics-preset-group">
+              <select id="analytics-year-select" class="select-field" style="width:auto; padding:6px 26px 6px 10px; font-size:12.5px;" title="Filter calculations by Year">
+                <option value="">All Years</option>
+              </select>
               <select id="analytics-tag-filter" class="select-field" style="width:auto; padding:6px 26px 6px 10px; font-size:12.5px;">
                 <option value="">All Tags</option>
               </select>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-open-yearly-manager">Yearly Books</button>
               <button type="button" class="btn btn-secondary btn-sm" id="btn-export-pdf">Export PDF Statement</button>
             </div>
           </div>
@@ -479,7 +483,7 @@
               <span class="settings-chevron">&rsaquo;</span>
             </button>
             <button type="button" class="settings-row" id="btn-check-updates">
-              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.1.1 — Tap to check &amp; auto-install</span></div>
+              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.0 — Tap to check &amp; auto-install</span></div>
               <span class="settings-chevron">&rsaquo;</span>
             </button>
           </div>
@@ -520,6 +524,10 @@
             </button>
             <button type="button" class="settings-row" id="btn-settings-backup-dir">
               <div class="settings-row-text"><span class="settings-row-title">Auto-Backup Folder</span><span class="settings-row-sub" id="settings-backup-dir-sub">Default app folder (Syncthing / Drive ready)</span></div>
+              <span class="settings-chevron">&rsaquo;</span>
+            </button>
+            <button type="button" class="settings-row" id="btn-settings-yearly">
+              <div class="settings-row-text"><span class="settings-row-title">Yearly Books &amp; Rollover</span><span class="settings-row-sub">Fresh yearly calculations, archive &amp; year-end backup</span></div>
               <span class="settings-chevron">&rsaquo;</span>
             </button>
             <button type="button" class="settings-row" id="btn-open-restore">
@@ -1180,6 +1188,24 @@
     </div>
   </div>
 
+  <!-- MODAL: YEARLY BOOKS, ARCHIVES & ROLLOVER -->
+  <div class="modal-overlay" id="modal-yearly-manager">
+    <div class="modal-box" style="max-width:560px;">
+      <div class="modal-title">
+        <span>Yearly Books &amp; Rollover</span>
+        <button type="button" class="modal-close" data-close="modal-yearly-manager">&times;</button>
+      </div>
+      <div style="font-size:12.5px; color:var(--text-dim); margin-bottom:10px;">
+        Track each year with its own fresh calculation. Closing a year automatically saves an encrypted <code>.mmbak</code> backup + <code>.csv</code> archive, carries forward wallet balances, and keeps past years browsable &amp; restorable.
+      </div>
+      <div class="segmented-control" id="yearly-mode-tabs" style="grid-template-columns:1fr 1fr; margin-bottom:12px;">
+        <button type="button" class="segment-btn active" data-year-mode="calendar">Calendar Year (Jan–Dec)</button>
+        <button type="button" class="segment-btn" data-year-mode="fy">Financial Year (Apr–Mar)</button>
+      </div>
+      <div id="yearly-books-list" class="txn-list" style="max-height:380px; overflow:auto;"></div>
+    </div>
+  </div>
+
   <!-- MODAL: APP UPDATE CHECKER & AUTO-INSTALLER -->
   <div class="modal-overlay" id="modal-app-update">
     <div class="modal-box" style="max-width:440px;">
@@ -1191,7 +1217,7 @@
         <div class="update-version-grid">
           <div class="update-version-card">
             <span class="update-version-lbl">Current Version</span>
-            <strong class="tabular" id="upd-current-ver">v1.1.1</strong>
+            <strong class="tabular" id="upd-current-ver">v1.2.0</strong>
           </div>
           <div class="update-version-card">
             <span class="update-version-lbl">Latest Release</span>

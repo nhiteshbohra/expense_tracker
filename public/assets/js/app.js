@@ -1106,8 +1106,18 @@ async function applyFilters() {
 }
 
 function getAnalyticsFilterParams() {
-  const range = state.analyticsRange || 'all';
+  const yearKey = document.getElementById('analytics-year-select')?.value || '';
   const tag = document.getElementById('analytics-tag-filter')?.value || '';
+  if (yearKey) {
+    if (/^FY\d{4}-\d{2}$/i.test(yearKey)) {
+      const startY = parseInt(yearKey.slice(2, 6), 10);
+      return { from: `${startY}-04-01`, to: `${startY + 1}-03-31`, tag };
+    }
+    if (/^\d{4}$/.test(yearKey)) {
+      return { from: `${yearKey}-01-01`, to: `${yearKey}-12-31`, tag };
+    }
+  }
+  const range = state.analyticsRange || 'all';
   const now = new Date();
   const fmt = (d) => d.toISOString().slice(0, 10);
   let from = '';
@@ -1127,6 +1137,122 @@ function getAnalyticsFilterParams() {
     to = `${fyStartYear + 1}-03-31`;
   }
   return { from, to, tag };
+}
+
+async function populateYearDropdown() {
+  const sel = document.getElementById('analytics-year-select');
+  if (!sel) return;
+  try {
+    const mode = state.yearMode || localStorage.getItem('mm_year_mode') || 'calendar';
+    const years = await api.listYears(mode);
+    state.years = Array.isArray(years) ? years : [];
+    const activeYears = state.years.filter((y) => y.status === 'Active');
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">All Years</option>' + activeYears
+      .map((y) => `<option value="${escapeHtml(y.periodKey)}">${escapeHtml(y.label)}</option>`)
+      .join('');
+    if (prev && activeYears.some((y) => y.periodKey === prev)) sel.value = prev;
+  } catch (_) {}
+}
+
+async function renderYearlyManager() {
+  const list = document.getElementById('yearly-books-list');
+  if (!list) return;
+  const mode = state.yearMode || localStorage.getItem('mm_year_mode') || 'calendar';
+  document.querySelectorAll('#yearly-mode-tabs [data-year-mode]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.yearMode === mode);
+  });
+  list.innerHTML = '<div style="padding:16px; text-align:center; color:var(--text-dim); font-size:13px;">Loading yearly books…</div>';
+  try {
+    const years = await api.listYears(mode);
+    state.years = Array.isArray(years) ? years : [];
+    if (state.years.length === 0) {
+      list.innerHTML = '<div style="padding:16px; text-align:center; color:var(--text-dim); font-size:13px;">No yearly records yet.</div>';
+      return;
+    }
+    list.innerHTML = state.years.map((y) => {
+      const isClosed = y.status === 'Closed';
+      return `
+        <div class="txn-item" style="flex-direction:column; align-items:stretch; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div>
+              <div class="txn-memo">${escapeHtml(y.label)} <span class="txn-badge" style="color:${isClosed ? 'var(--income)' : 'var(--accent)'};">${isClosed ? 'Closed & Backed Up' : 'Active'}</span></div>
+              <div class="txn-meta">${y.transactionCount} transactions · ${escapeHtml(y.startDate)} → ${escapeHtml(y.endDate)}</div>
+            </div>
+            <div class="tabular" style="text-align:right; font-size:12.5px;">
+              <div style="color:var(--income);">+${formatINR(y.totalIncome)}</div>
+              <div style="color:var(--expense);">-${formatINR(y.totalExpense)}</div>
+              <div style="font-weight:700;">Net ${formatINR(y.netSavings)}</div>
+            </div>
+          </div>
+          ${y.backupFilePath ? `<div style="font-size:11px; color:var(--text-dim); word-break:break-all;">Archive: ${escapeHtml(y.backupFilePath)}</div>` : ''}
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm btn-year-view" data-key="${escapeHtml(y.periodKey)}">${isClosed ? 'View Archive' : 'View'}</button>
+            <button type="button" class="btn btn-secondary btn-sm btn-year-csv" data-key="${escapeHtml(y.periodKey)}">Export CSV</button>
+            ${!isClosed ? `<button type="button" class="btn btn-secondary btn-sm btn-year-backup" data-key="${escapeHtml(y.periodKey)}">Backup Year</button>` : ''}
+            ${!isClosed && y.transactionCount > 0 ? `<button type="button" class="btn btn-primary btn-sm btn-year-close" data-key="${escapeHtml(y.periodKey)}">Close &amp; Roll Over</button>` : ''}
+            ${isClosed ? `<button type="button" class="btn btn-secondary btn-sm btn-year-restore" data-key="${escapeHtml(y.periodKey)}">Restore to Active</button>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    list.querySelectorAll('.btn-year-view').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const res = await api.getYearTransactions(btn.dataset.key, mode);
+          document.getElementById('mod-detail-title').textContent = `${res.periodKey} (${res.status})`;
+          document.getElementById('mod-detail-summary').innerHTML = `<div style="font-size:13px; color:var(--text-dim);">${res.transactions.length} transaction(s) in ${escapeHtml(res.periodKey)}</div>`;
+          const detList = document.getElementById('mod-detail-txns');
+          detList.innerHTML = renderTransactionList(res.transactions, true, false);
+          openModal('modal-module-detail');
+        } catch (err) { showToast('!', err.message); }
+      });
+    });
+    list.querySelectorAll('.btn-year-csv').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        window.location.href = `/api/years/${encodeURIComponent(btn.dataset.key)}/export/csv?mode=${encodeURIComponent(mode)}`;
+      });
+    });
+    list.querySelectorAll('.btn-year-backup').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const res = await api.backupYear(btn.dataset.key, { mode });
+          showToast('✓', `Backed up ${res.periodKey} (.mmbak + .csv)`);
+          await renderYearlyManager();
+        } catch (err) { showToast('!', err.message); }
+      });
+    });
+    list.querySelectorAll('.btn-year-close').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pk = btn.dataset.key;
+        if (btn.dataset.confirming !== '1') {
+          btn.dataset.confirming = '1';
+          btn.textContent = `Confirm Close ${pk}?`;
+          setTimeout(() => { btn.dataset.confirming = '0'; btn.textContent = 'Close & Roll Over'; }, 5000);
+          return;
+        }
+        try {
+          const res = await api.closeYear(pk, { mode });
+          showToast('✓', `Closed ${res.periodKey} (${res.archivedCount} txns archived & backed up)`);
+          await loadAllData();
+          await renderYearlyManager();
+        } catch (err) { showToast('!', err.message); }
+      });
+    });
+    list.querySelectorAll('.btn-year-restore').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const res = await api.restoreYear(btn.dataset.key);
+          showToast('✓', `Restored ${res.restoredCount} transactions from ${res.periodKey}`);
+          await loadAllData();
+          await renderYearlyManager();
+        } catch (err) { showToast('!', err.message); }
+      });
+    });
+  } catch (err) {
+    list.innerHTML = `<div style="padding:16px; color:var(--expense); font-size:13px;">${escapeHtml(err.message)}</div>`;
+  }
 }
 
 async function refreshAnalyticsSummary() {
@@ -1194,6 +1320,7 @@ async function loadAllData() {
     });
 
     renderAllViews();
+    populateYearDropdown();
   } catch (err) {
     const cached = loadSnapshotCache();
     if (cached) {
@@ -1492,11 +1619,35 @@ window.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-analytics-range]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.analyticsRange = btn.dataset.analyticsRange;
+      const yearSel = document.getElementById('analytics-year-select');
+      if (yearSel) yearSel.value = '';
       document.querySelectorAll('[data-analytics-range]').forEach((b) => b.classList.toggle('active', b === btn));
       refreshAnalyticsSummary();
     });
   });
+  document.getElementById('analytics-year-select')?.addEventListener('change', (e) => {
+    if (e.target.value) {
+      document.querySelectorAll('[data-analytics-range]').forEach((b) => b.classList.remove('active'));
+    }
+    refreshAnalyticsSummary();
+  });
   document.getElementById('analytics-tag-filter')?.addEventListener('change', refreshAnalyticsSummary);
+  document.getElementById('btn-open-yearly-manager')?.addEventListener('click', () => {
+    openModal('modal-yearly-manager');
+    renderYearlyManager();
+  });
+  document.getElementById('btn-settings-yearly')?.addEventListener('click', () => {
+    openModal('modal-yearly-manager');
+    renderYearlyManager();
+  });
+  document.querySelectorAll('#yearly-mode-tabs [data-year-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.yearMode = btn.dataset.yearMode;
+      localStorage.setItem('mm_year_mode', state.yearMode);
+      populateYearDropdown();
+      renderYearlyManager();
+    });
+  });
 
   document.getElementById('btn-process-due-bills')?.addEventListener('click', async () => {
     try {
@@ -1821,7 +1972,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let updateInProgress = false;
   let lastUpdateInfo = null;
-  const APP_FALLBACK_VERSION = '1.1.1';
+  const APP_FALLBACK_VERSION = '1.2.0';
 
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');

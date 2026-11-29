@@ -67,3 +67,11 @@
 - `POST /api/recurring/process-due` — Idempotently auto-posts all due active recurring schedules where `auto_post = 1`.
 - `POST/PUT /api/wallets` — Supports optional credit card fields (`credit_limit`, `billing_day`, `due_day`).
 - `PUT /api/settings` — Supports `auto_backup_dir` to direct encrypted `.mmbak` backups to a custom local/Syncthing/Drive folder.
+
+### Yearly Books, Rollover & Archives (`/api/years`)
+- `GET /api/years?mode=calendar|fy` — Lists active and closed Calendar (`YYYY`) or Financial (`FY YYYY-YY`) years with independent Income, Expense, Net Savings, and transaction counts.
+- `GET /api/years/:periodKey/transactions?mode=calendar|fy` — Returns transactions for an active or archived year.
+- `GET /api/years/:periodKey/export/csv?mode=calendar|fy` — Downloads an RFC-4180 CSV export for any active or archived year.
+- `POST /api/years/:periodKey/backup` — Creates an encrypted `.mmbak` backup and `.csv` archive for that year under `<backupDir>/yearly/<periodKey>/`.
+- `POST /api/years/:periodKey/close` — Automatically saves full `.mmbak` + `.csv` archives, moves that year's transactions into `archived_transactions`, carries forward exact wallet closing balances into `wallets.initial_balance`, and resets active Income/Expense calculations for the new year.
+- `POST /api/years/:periodKey/restore` — Atomically restores a closed year's archived transactions back into active transactions and reverses opening balance adjustments.
