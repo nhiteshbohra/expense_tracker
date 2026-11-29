@@ -164,15 +164,18 @@ async function loadDevicesAndSyncView() {
 
     const selfCard = document.getElementById('current-device-card');
     if (selfCard) {
+      const lanIps = Array.isArray(self.lan_ips) ? self.lan_ips.filter(Boolean) : [];
+      const portStr = self.port ? `:${self.port}` : '';
+      const addrLabel = lanIps.length > 0 ? ` · ${lanIps.map((ip) => `${ip}${portStr}`).join(', ')}` : '';
       selfCard.className = 'settings-list';
       selfCard.style.marginBottom = '0';
       selfCard.innerHTML = `
         <div class="settings-row" style="cursor:default;">
-          <div style="display:flex; align-items:center; gap:10px;">
+          <div style="display:flex; align-items:center; gap:10px; min-width:0;">
             ${renderIconBadge(self.platform === 'Android' ? 'smartphone' : 'landmark', '#3b92ff', 30)}
-            <div class="settings-row-text">
+            <div class="settings-row-text" style="min-width:0;">
               <span class="settings-row-title">${escapeHtml(self.device_name)}</span>
-              <span class="settings-row-sub">${escapeHtml(self.platform)} · This device</span>
+              <span class="settings-row-sub">${escapeHtml(self.platform)} · This device${escapeHtml(addrLabel)}</span>
             </div>
           </div>
           <button class="btn btn-secondary btn-sm" id="btn-rename-self">Rename</button>
@@ -2078,7 +2081,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let updateInProgress = false;
   let lastUpdateInfo = null;
-  const APP_FALLBACK_VERSION = '1.2.1';
+  const APP_FALLBACK_VERSION = '1.2.2';
 
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');
@@ -2568,12 +2571,44 @@ window.addEventListener('DOMContentLoaded', () => {
     } catch (err) { showToast('!', err.message); }
   });
 
-  document.getElementById('btn-save-server-url').addEventListener('click', () => {
-    const val = document.getElementById('apk-server-url-input').value.trim().replace(/\/+$/, '');
-    if (val) localStorage.setItem('mm_server_url', val);
-    else localStorage.removeItem('mm_server_url');
-    resetRemoteCircuitBreaker();
-    syncAndLoad();
+  document.getElementById('btn-save-server-url').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-save-server-url');
+    const raw = (document.getElementById('apk-server-url-input').value || '').trim().replace(/\/+$/, '');
+    if (!raw) {
+      localStorage.removeItem('mm_server_url');
+      resetRemoteCircuitBreaker();
+      showToast('✓', 'Cleared saved server URL');
+      syncAndLoad();
+      return;
+    }
+    const normalized = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(normalized);
+    } catch {
+      showToast('!', 'Enter a valid IP or URL (e.g. 192.168.1.70:18473)');
+      return;
+    }
+    const targetHost = parsedUrl.hostname;
+    const targetPort = Number(parsedUrl.port) || 18473;
+    const fullUrl = `http://${targetHost}:${targetPort}`;
+    document.getElementById('apk-server-url-input').value = fullUrl;
+    if (btn) { btn.disabled = true; btn.textContent = 'Pairing...'; }
+    try {
+      const res = await api.pairWithNearbyHost(targetHost, targetPort);
+      if (isCapacitorNative()) localStorage.setItem('mm_server_url', fullUrl);
+      resetRemoteCircuitBreaker();
+      if (res.device?.device_id) {
+        await api.syncPeer(res.device.device_id).catch(() => {});
+      }
+      showToast('✓', `Paired with ${res.device?.device_name || targetHost}`);
+      await loadAllData();
+      loadDevicesAndSyncView();
+    } catch (err) {
+      showToast('!', err.message || `Could not reach RupeeTrack at ${targetHost}:${targetPort}`);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Pair by IP'; }
+    }
   });
 
   document.querySelectorAll('.date-preset-btn').forEach((btn) => {
@@ -2679,18 +2714,33 @@ window.addEventListener('DOMContentLoaded', () => {
 
     const renderNearby = (items) => {
       if (!items || items.length === 0) return;
-      list.innerHTML = items.map((d) => `
+      list.innerHTML = items.map((d) => {
+        const portNum = Number(d.port) || 0;
+        const canDirectPair = d.can_accept_http !== false && portNum > 0;
+        const addrText = canDirectPair ? `${escapeHtml(d.host)}:${portNum}` : `${escapeHtml(d.host)} · Phone`;
+        const actionBtn = canDirectPair
+          ? `<button class="btn btn-primary btn-sm btn-pair-nearby" data-host="${escapeHtml(d.host)}" data-port="${portNum}">${d.paired ? 'Re-pair' : 'Pair'}</button>`
+          : `<button class="btn btn-secondary btn-sm btn-pair-open-qr">Show QR</button>`;
+        const helperLine = canDirectPair
+          ? ''
+          : '<div style="font-size:11.5px; color:var(--text-dim); margin-top:4px;">On your phone, tap Find Nearby → Pair, or scan this PC\'s QR code.</div>';
+        return `
         <div class="wallet-card">
           <div class="wallet-top">
             <span class="wallet-name">${escapeHtml(d.device_name || 'RupeeTrack')}</span>
-            <span class="txn-badge">${escapeHtml(d.platform || 'PC')}</span>
+            <span class="txn-badge">${escapeHtml(d.platform || 'Desktop')}${d.paired ? ' · Paired' : ''}</span>
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
-            <span style="font-size:12px; color:var(--text-dim);">${escapeHtml(d.host)}</span>
-            <button class="btn btn-primary btn-sm btn-pair-nearby" data-host="${escapeHtml(d.host)}" data-port="${Number(d.port) || 18473}">Pair</button>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; gap:8px;">
+            <span style="font-size:12px; color:var(--text-dim);">${addrText}</span>
+            ${actionBtn}
           </div>
+          ${helperLine}
         </div>
-      `).join('');
+      `;
+      }).join('');
+      list.querySelectorAll('.btn-pair-open-qr').forEach((btn) => {
+        btn.addEventListener('click', () => document.getElementById('btn-pair-new')?.click());
+      });
       list.querySelectorAll('.btn-pair-nearby').forEach((btn) => {
         btn.addEventListener('click', async () => {
           btn.disabled = true;
@@ -2701,6 +2751,7 @@ window.addEventListener('DOMContentLoaded', () => {
               await api.syncPeer(res.device.device_id).catch(() => {});
             }
             panel.style.display = 'none';
+            showToast('✓', `Paired with ${res.device?.device_name || btn.dataset.host}`);
             await loadAllData();
             loadDevicesAndSyncView();
           } catch (err) {
@@ -2817,7 +2868,9 @@ window.addEventListener('DOMContentLoaded', () => {
     try {
       stopQrScanner();
       const qr = JSON.parse(document.getElementById('join-qr-input').value.trim());
-      await api.joinRemotePairing(qr, window.location.hostname, Number(window.location.port) || 18473);
+      const h = window.location.hostname;
+      const isLocal = !h || h === 'localhost' || h === '127.0.0.1' || h === '::1';
+      await api.joinRemotePairing(qr, isLocal ? '' : h, Number(window.location.port) || 18473);
       closeModal('modal-join-pairing');
       loadDevicesAndSyncView();
     } catch (err) {

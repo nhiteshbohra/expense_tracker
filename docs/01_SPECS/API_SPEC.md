@@ -75,3 +75,8 @@
 - `POST /api/years/:periodKey/backup` — Creates an encrypted `.mmbak` backup and `.csv` archive for that year under `<backupDir>/yearly/<periodKey>/`.
 - `POST /api/years/:periodKey/close` — Automatically saves full `.mmbak` + `.csv` archives, moves that year's transactions into `archived_transactions`, carries forward exact wallet closing balances into `wallets.initial_balance`, and resets active Income/Expense calculations for the new year.
 - `POST /api/years/:periodKey/restore` — Atomically restores a closed year's archived transactions back into active transactions and reverses opening balance adjustments.
+
+### Nearby LAN Discovery & 1-Click Pairing (`v1.2.2`)
+- `GET /api/devices/self` — Returns local device identity plus active non-virtual `lan_ips` (`string[]`) and listening `port` (`number`).
+- `GET /api/devices/nearby` (optional `?quick=1`) — Sends an active UDP multicast + subnet broadcast `discover` probe on port `41234`, runs a parallel `/24` LAN HTTP scan on port `18473`, merges unpaired and paired devices (including Android UDP beacons), and returns `{ ok, local_ips, port, peers }`.
+- `POST /api/pairing/pair-nearby` — Accepts `{ host, port }` and executes full mutual ECDH pairing (`create` → `join` → `approve` → `completeScannerPairing`) with a discovered RupeeTrack Desktop host on the LAN.

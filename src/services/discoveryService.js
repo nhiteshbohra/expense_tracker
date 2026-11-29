@@ -1,31 +1,136 @@
 'use strict';
 
 const dgram = require('dgram');
+const http = require('http');
+const os = require('os');
 
 const SERVICE_TYPE = '_expensetracker._tcp.local';
 const MULTICAST_ADDR = '224.0.0.251';
+const BROADCAST_ADDR = '255.255.255.255';
 const DEFAULT_DISCOVERY_PORT = 41234;
+const NEARBY_TTL_MS = 90 * 1000;
+
+function isVirtualInterface(name, address) {
+  const lower = String(name || '').toLowerCase();
+  if (
+    lower.startsWith('docker') ||
+    lower.startsWith('br-') ||
+    lower.startsWith('veth') ||
+    lower.startsWith('virbr') ||
+    lower.startsWith('vmnet') ||
+    lower.startsWith('vboxnet') ||
+    lower.startsWith('tailscale') ||
+    lower.startsWith('wg') ||
+    lower.startsWith('tun') ||
+    lower.startsWith('zt')
+  ) {
+    return true;
+  }
+  return String(address || '').startsWith('169.254.');
+}
+
+function ipToInt(ip) {
+  const parts = String(ip).split('.').map((n) => parseInt(n, 10));
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return null;
+  return (((parts[0] << 24) >>> 0) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
+}
+
+function intToIp(num) {
+  return [(num >>> 24) & 255, (num >>> 16) & 255, (num >>> 8) & 255, num & 255].join('.');
+}
+
+function computeBroadcastAddress(address, netmask) {
+  const ipInt = ipToInt(address);
+  const maskInt = ipToInt(netmask || '255.255.255.0');
+  if (ipInt === null || maskInt === null) return null;
+  const bcast = (ipInt | (~maskInt >>> 0)) >>> 0;
+  return intToIp(bcast);
+}
+
+function getLocalLanInterfaces() {
+  const nets = os.networkInterfaces();
+  const physical = [];
+  const fallback = [];
+  for (const [name, addrs] of Object.entries(nets)) {
+    for (const net of addrs || []) {
+      if (net.family !== 'IPv4' || net.internal) continue;
+      const entry = {
+        interface: name,
+        address: net.address,
+        netmask: net.netmask || '255.255.255.0',
+        broadcast: computeBroadcastAddress(net.address, net.netmask)
+      };
+      if (isVirtualInterface(name, net.address)) {
+        fallback.push(entry);
+      } else {
+        physical.push(entry);
+      }
+    }
+  }
+  return physical.length > 0 ? physical : fallback;
+}
 
 /**
- * Local-network UDP/mDNS-style peer discovery service.
+ * Local-network UDP multicast + broadcast peer discovery service.
  * Advertises ONLY device identity & public fingerprint — never financial data.
+ * Tracks ALL nearby devices (paired & unpaired) in memory for instant Find Nearby,
+ * while ONLY auto-syncing already-Paired devices.
  */
 function createDiscoveryService({ db, servicePort, discoveryPort = DEFAULT_DISCOVERY_PORT, onPeerDiscovered }) {
   let socket = null;
   let interval = null;
+  const nearbyPeers = new Map();
 
-  function buildAnnouncement() {
+  function buildPayload(type = 'announce') {
     const identity = db.prepare('SELECT device_id, device_name, platform, fingerprint FROM local_device_identity WHERE id = 1').get();
     if (!identity) return null;
     return JSON.stringify({
       service: SERVICE_TYPE,
       protocol_version: 1,
+      type,
       device_id: identity.device_id,
       device_name: identity.device_name,
       platform: identity.platform,
       port: servicePort,
+      can_accept_http: true,
       fingerprint: identity.fingerprint
     });
+  }
+
+  function buildAnnouncement() {
+    return buildPayload('announce');
+  }
+
+  function sendToTargets(payload) {
+    if (!socket || !payload) return;
+    const buf = Buffer.from(payload, 'utf8');
+    const targets = new Set([MULTICAST_ADDR, BROADCAST_ADDR]);
+    for (const iface of getLocalLanInterfaces()) {
+      if (iface.broadcast) targets.add(iface.broadcast);
+    }
+    for (const addr of targets) {
+      try {
+        socket.send(buf, 0, buf.length, discoveryPort, addr);
+      } catch (_) {}
+    }
+  }
+
+  function pruneStaleNearby() {
+    const cutoff = Date.now() - NEARBY_TTL_MS;
+    for (const [id, entry] of nearbyPeers.entries()) {
+      if (entry._seen_ms < cutoff) nearbyPeers.delete(id);
+    }
+  }
+
+  function getNearbyPeers() {
+    pruneStaleNearby();
+    const pairedIds = new Set(
+      db.prepare("SELECT device_id FROM devices WHERE status = 'Paired'").all().map((r) => r.device_id)
+    );
+    return Array.from(nearbyPeers.values()).map(({ _seen_ms, ...peer }) => ({
+      ...peer,
+      paired: pairedIds.has(peer.device_id)
+    }));
   }
 
   function start() {
@@ -45,21 +150,61 @@ function createDiscoveryService({ db, servicePort, discoveryPort = DEFAULT_DISCO
           const identity = db.prepare('SELECT device_id FROM local_device_identity WHERE id = 1').get();
           if (identity && data.device_id === identity.device_id) return;
 
-          // Only trust previously paired devices
+          const nowIso = new Date().toISOString();
+          const peerPort = Number(data.port) || 0;
+          const canAcceptHttp = data.can_accept_http !== undefined ? Boolean(data.can_accept_http) : peerPort > 0;
+
+          // Record ALL discovered peers (paired or unpaired) in memory for Find Nearby
+          nearbyPeers.set(data.device_id, {
+            device_id: data.device_id,
+            device_name: data.device_name || 'RupeeTrack Device',
+            platform: data.platform || 'Desktop',
+            fingerprint: data.fingerprint || '',
+            host: rinfo.address,
+            port: peerPort,
+            can_accept_http: canAcceptHttp,
+            last_seen_at: nowIso,
+            _seen_ms: Date.now()
+          });
+
+          // If the sender is actively discovering peers, reply immediately via unicast
+          if (data.type === 'discover') {
+            const reply = buildPayload('announce');
+            if (reply && socket) {
+              const buf = Buffer.from(reply, 'utf8');
+              try {
+                socket.send(buf, 0, buf.length, rinfo.port || discoveryPort, rinfo.address);
+              } catch (_) {}
+              if (rinfo.port && rinfo.port !== discoveryPort) {
+                try {
+                  socket.send(buf, 0, buf.length, discoveryPort, rinfo.address);
+                } catch (_) {}
+              }
+            }
+          }
+
+          // Only auto-update & auto-sync previously paired devices
           const paired = db.prepare("SELECT * FROM devices WHERE device_id = ? AND status = 'Paired'").get(data.device_id);
           if (!paired) return;
 
-          const now = new Date().toISOString();
-          db.prepare('UPDATE devices SET host = ?, port = ?, last_seen_at = ? WHERE device_id = ?')
-            .run(rinfo.address, data.port, now, data.device_id);
+          if (peerPort > 0) {
+            db.prepare('UPDATE devices SET host = ?, port = ?, last_seen_at = ? WHERE device_id = ?')
+              .run(rinfo.address, peerPort, nowIso, data.device_id);
+          } else {
+            db.prepare('UPDATE devices SET last_seen_at = ? WHERE device_id = ?')
+              .run(nowIso, data.device_id);
+          }
 
-          if (onPeerDiscovered) {
-            onPeerDiscovered({ ...paired, host: rinfo.address, port: data.port });
+          if (onPeerDiscovered && peerPort > 0) {
+            onPeerDiscovered({ ...paired, host: rinfo.address, port: peerPort });
           }
         } catch (_) {}
       });
 
       socket.bind(discoveryPort, () => {
+        try {
+          socket.setBroadcast(true);
+        } catch (_) {}
         try {
           socket.addMembership(MULTICAST_ADDR);
           socket.setMulticastTTL(1);
@@ -73,13 +218,11 @@ function createDiscoveryService({ db, servicePort, discoveryPort = DEFAULT_DISCO
   }
 
   function broadcastOnce() {
-    if (!socket) return;
-    const payload = buildAnnouncement();
-    if (!payload) return;
-    try {
-      const buf = Buffer.from(payload, 'utf8');
-      socket.send(buf, 0, buf.length, discoveryPort, MULTICAST_ADDR);
-    } catch (_) {}
+    sendToTargets(buildPayload('announce'));
+  }
+
+  function sendDiscoverProbe() {
+    sendToTargets(buildPayload('discover'));
   }
 
   function stop() {
@@ -95,7 +238,138 @@ function createDiscoveryService({ db, servicePort, discoveryPort = DEFAULT_DISCO
     }
   }
 
-  return { start, stop, broadcastOnce, buildAnnouncement };
+  return { start, stop, broadcastOnce, sendDiscoverProbe, buildAnnouncement, getNearbyPeers };
 }
 
-module.exports = { createDiscoveryService, SERVICE_TYPE };
+function probeHttpPeer(host, port, timeoutMs = 400) {
+  return new Promise((resolve) => {
+    const req = http.get(
+      { host, port, path: '/api/devices/self', timeout: timeoutMs },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          resolve(null);
+          return;
+        }
+        let raw = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          raw += chunk;
+          if (raw.length > 16384) {
+            req.destroy();
+            resolve(null);
+          }
+        });
+        res.on('end', () => {
+          try {
+            const dev = JSON.parse(raw);
+            if (dev && dev.device_id) {
+              resolve({
+                device_id: dev.device_id,
+                device_name: dev.device_name || 'RupeeTrack Device',
+                platform: dev.platform || 'Desktop',
+                fingerprint: dev.fingerprint || '',
+                host,
+                port,
+                can_accept_http: true,
+                last_seen_at: new Date().toISOString()
+              });
+              return;
+            }
+          } catch (_) {}
+          resolve(null);
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.on('error', () => resolve(null));
+  });
+}
+
+/**
+ * Active LAN scan combining UDP multicast/broadcast probe + fast parallel /24 HTTP scan.
+ */
+async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeoutMs = 400, skipSubnetScan = false } = {}) {
+  const selfIdentity = db.prepare('SELECT device_id FROM local_device_identity WHERE id = 1').get();
+  const selfId = selfIdentity ? selfIdentity.device_id : null;
+  const pairedIds = new Set(
+    db.prepare("SELECT device_id FROM devices WHERE status = 'Paired'").all().map((r) => r.device_id)
+  );
+
+  const ifaces = getLocalLanInterfaces();
+  const selfIps = new Set(ifaces.map((i) => i.address));
+  const peerMap = new Map();
+
+  // 1. Trigger active UDP discover probe (instant response from Desktops + Android phones)
+  const udpWait = (async () => {
+    if (discovery && typeof discovery.sendDiscoverProbe === 'function') {
+      discovery.sendDiscoverProbe();
+      await new Promise((r) => setTimeout(r, 450));
+      for (const p of discovery.getNearbyPeers()) {
+        if (p.device_id && p.device_id !== selfId) {
+          peerMap.set(p.device_id, { ...p, paired: pairedIds.has(p.device_id) });
+        }
+      }
+    }
+  })();
+
+  // 2. Active parallel /24 HTTP scan across unique physical LAN subnets
+  const httpScan = (async () => {
+    if (skipSubnetScan) return;
+    const subnets = new Set();
+    for (const iface of ifaces) {
+      const parts = iface.address.split('.');
+      if (parts.length === 4) subnets.add(`${parts[0]}.${parts[1]}.${parts[2]}`);
+    }
+    const hosts = [];
+    for (const prefix of subnets) {
+      for (let i = 1; i <= 254; i += 1) {
+        const ip = `${prefix}.${i}`;
+        if (!selfIps.has(ip)) hosts.push(ip);
+      }
+    }
+    const concurrency = 64;
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < hosts.length) {
+        const ip = hosts[cursor++];
+        const peer = await probeHttpPeer(ip, servicePort, timeoutMs);
+        if (peer && peer.device_id !== selfId) {
+          peerMap.set(peer.device_id, { ...peer, paired: pairedIds.has(peer.device_id) });
+        }
+      }
+    };
+    const workers = [];
+    for (let w = 0; w < Math.min(concurrency, hosts.length); w += 1) {
+      workers.push(worker());
+    }
+    await Promise.all(workers);
+  })();
+
+  await Promise.all([udpWait, httpScan]);
+
+  // Also include any UDP peers that replied while HTTP scan was running
+  if (discovery && typeof discovery.getNearbyPeers === 'function') {
+    for (const p of discovery.getNearbyPeers()) {
+      if (p.device_id && p.device_id !== selfId && !peerMap.has(p.device_id)) {
+        peerMap.set(p.device_id, { ...p, paired: pairedIds.has(p.device_id) });
+      }
+    }
+  }
+
+  return Array.from(peerMap.values());
+}
+
+module.exports = {
+  createDiscoveryService,
+  getLocalLanInterfaces,
+  computeBroadcastAddress,
+  scanLanPeers,
+  probeHttpPeer,
+  SERVICE_TYPE,
+  MULTICAST_ADDR,
+  DEFAULT_DISCOVERY_PORT
+};

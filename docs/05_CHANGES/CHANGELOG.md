@@ -5,6 +5,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-11-29
+### Fixed
+- **Nearby Device Discovery & 1-Click LAN Pairing (Desktop ↔ Desktop & Android ↔ Desktop)**:
+  - Fixed Desktop **Find Nearby** (`GET /api/devices/nearby`) which previously only returned already-paired peers from diagnostics instead of scanning the LAN.
+  - Upgraded `src/services/discoveryService.js` to broadcast UDP announcements and immediate-reply `discover` probes across **multicast (`224.0.0.251:41234`)**, **global broadcast (`255.255.255.255:41234`)**, and every active LAN interface's **directed subnet broadcast** (e.g. `192.168.1.255:41234`), track unpaired nearby devices in memory, and perform a fast parallel `/24` LAN HTTP scan.
+  - Added `POST /api/pairing/pair-nearby` for true 1-click ECDH pairing between Desktop hosts, and fixed Desktop's `Find Nearby` list to show **Show QR** guidance when detecting an Android phone beacon.
+  - Added native Android LAN discovery (`RupeeTrackDiscovery` in `MainActivity.java` with `ACCESS_WIFI_STATE`, `ACCESS_NETWORK_STATE`, and `CHANGE_WIFI_MULTICAST_STATE`): runs a background UDP beacon/responder on port `41234` so Desktops see the phone, and scans the phone's **exact active Wi-Fi subnet** in ~1.2 seconds using a 48-thread native Java socket pool + UDP discover probes (works on any router or hotspot subnet, eliminating slow WebView fetch timeouts).
+  - Displayed each device's live LAN IP & port directly on **Settings → This Device** and upgraded **Advanced: Connect by IP** into a 1-click **Pair by IP** action.
+
 ## [1.2.1] - 2026-11-29
 ### Fixed
 - **Dark Mode & Linux WebKitGTK Native Control Contrast**: Added `color-scheme: light dark`, inline pre-paint `<head>` theme init (eliminating white FOUC), custom SVG dropdown styling (`appearance: none` + dark `<option>`/`<optgroup>` colors) to eliminate unreadable white-on-white `<select>` boxes in Linux Tauri/WebKitGTK, dark calendar icon inversion, and WCAG AA contrast tokens across text, buttons, checkboxes, file inputs, and toasts.

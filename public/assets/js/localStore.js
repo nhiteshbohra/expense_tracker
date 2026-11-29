@@ -611,18 +611,78 @@ export const localStore = {
     return db.settings;
   },
   discoverNearby: async (onProgress) => {
+    const self = localStore.getCurrentDevice();
+    let savedHost = '';
+    let savedPort = 18473;
+    const saved = localStorage.getItem('mm_server_url');
+    if (saved) {
+      try {
+        const u = new URL(saved);
+        savedHost = u.hostname;
+        savedPort = Number(u.port) || 18473;
+      } catch {}
+    }
+
+    // Prefer instant native Android Java UDP + exact-subnet LAN discovery when available
+    if (typeof window !== 'undefined' && window.RupeeTrackDiscovery && typeof window.RupeeTrackDiscovery.discoverNearby === 'function') {
+      try {
+        if (typeof window.RupeeTrackDiscovery.setLocalDevice === 'function') {
+          window.RupeeTrackDiscovery.setLocalDevice(self.device_id, self.device_name, self.fingerprint || 'ANDROID');
+        }
+      } catch {}
+      return new Promise((resolve) => {
+        const found = [];
+        const seenIds = new Set();
+        let settled = false;
+        const finish = (list) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(guardTimer);
+          window.__onNearbyPeerFound = null;
+          window.__onNearbyScanDone = null;
+          resolve(list);
+        };
+        const guardTimer = setTimeout(() => finish([...found]), 8500);
+        window.__onNearbyPeerFound = (peer) => {
+          if (peer && peer.device_id && peer.device_id !== self.device_id && !seenIds.has(peer.device_id)) {
+            seenIds.add(peer.device_id);
+            found.push(peer);
+            if (onProgress) onProgress([...found]);
+          }
+        };
+        window.__onNearbyScanDone = (allPeers) => {
+          if (Array.isArray(allPeers)) {
+            allPeers.forEach((peer) => {
+              if (peer && peer.device_id && peer.device_id !== self.device_id && !seenIds.has(peer.device_id)) {
+                seenIds.add(peer.device_id);
+                found.push(peer);
+              }
+            });
+          }
+          if (onProgress && found.length > 0) onProgress([...found]);
+          finish([...found]);
+        };
+        try {
+          window.RupeeTrackDiscovery.discoverNearby(savedHost, savedPort);
+        } catch {
+          finish([...found]);
+        }
+      });
+    }
+
+    // Fallback JS HTTP probe (smaller batches & generous timeout so WebView socket pool isn't starved)
     const found = [];
     const seenIds = new Set();
     const probeHost = async (host, port = 18473) => {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 700);
+      const timer = setTimeout(() => ctrl.abort(), 1200);
       try {
         const res = await fetch(`http://${host}:${port}/api/devices/self`, { signal: ctrl.signal });
         if (!res.ok) return;
         const dev = await res.json();
-        if (dev && dev.device_id && !seenIds.has(dev.device_id)) {
+        if (dev && dev.device_id && dev.device_id !== self.device_id && !seenIds.has(dev.device_id)) {
           seenIds.add(dev.device_id);
-          found.push({ ...dev, host, port });
+          found.push({ ...dev, host, port, can_accept_http: true });
           if (onProgress) onProgress([...found]);
         }
       } catch {} finally {
@@ -630,12 +690,8 @@ export const localStore = {
       }
     };
 
-    const saved = localStorage.getItem('mm_server_url');
-    if (saved) {
-      try {
-        const u = new URL(saved);
-        await probeHost(u.hostname, Number(u.port) || 18473);
-      } catch {}
+    if (savedHost) {
+      await probeHost(savedHost, savedPort);
     }
 
     // Check USB-tunneled / loopback server (adb reverse tcp:18473 tcp:18473) first
@@ -644,12 +700,13 @@ export const localStore = {
 
     const prefixes = ['192.168.1', '192.168.0', '192.168.29', '192.168.43', '10.0.0', '172.20.10', '192.168.2', '192.168.31', '192.168.137'];
     for (const prefix of prefixes) {
-      for (let start = 1; start <= 254; start += 25) {
+      for (let start = 1; start <= 254; start += 8) {
         const batch = [];
-        for (let i = start; i < Math.min(255, start + 25); i += 1) {
+        for (let i = start; i < Math.min(255, start + 8); i += 1) {
           batch.push(probeHost(`${prefix}.${i}`, 18473));
         }
         await Promise.all(batch);
+        if (found.length > 0) break;
       }
       if (found.length > 0) break;
     }
@@ -687,13 +744,29 @@ export const localStore = {
       };
       save(db);
     }
-    return db.selfDevice;
+    let lanIps = [];
+    try {
+      if (typeof window !== 'undefined' && window.RupeeTrackDiscovery) {
+        if (typeof window.RupeeTrackDiscovery.setLocalDevice === 'function') {
+          window.RupeeTrackDiscovery.setLocalDevice(db.selfDevice.device_id, db.selfDevice.device_name, db.selfDevice.fingerprint || 'ANDROID');
+        }
+        if (typeof window.RupeeTrackDiscovery.getLocalIps === 'function') {
+          lanIps = JSON.parse(window.RupeeTrackDiscovery.getLocalIps() || '[]');
+        }
+      }
+    } catch {}
+    return { ...db.selfDevice, lan_ips: lanIps, port: 0 };
   },
   renameCurrentDevice: (device_name) => {
     const db = load();
     const self = localStore.getCurrentDevice();
     db.selfDevice = { ...self, device_name: String(device_name || 'Android-Phone').trim() };
     save(db);
+    try {
+      if (typeof window !== 'undefined' && window.RupeeTrackDiscovery && typeof window.RupeeTrackDiscovery.setLocalDevice === 'function') {
+        window.RupeeTrackDiscovery.setLocalDevice(db.selfDevice.device_id, db.selfDevice.device_name, db.selfDevice.fingerprint || 'ANDROID');
+      }
+    } catch {}
     return db.selfDevice;
   },
   listDevices: () => load().devices || [],

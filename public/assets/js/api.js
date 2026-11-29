@@ -421,14 +421,19 @@ export const api = {
   discoverNearby: (onProgress) =>
     isCapacitorStandalone()
       ? localStore.discoverNearby(onProgress)
-      : rawFetch('/api/devices/diagnostics').then((d) => d.paired_peers || []),
-  pairWithNearbyHost: (host, port) =>
+      : rawFetch('/api/devices/nearby', { timeoutMs: 12000 }).then((res) => {
+          const peers = Array.isArray(res) ? res : (res.peers || []);
+          if (onProgress && peers.length > 0) onProgress(peers);
+          return peers;
+        }),
+  pairWithNearbyHost: (host, port = 18473) =>
     isCapacitorStandalone()
       ? localStore.pairWithNearbyHost(host, port)
-      : rawFetch('/api/pairing/create', {
+      : rawFetch('/api/pairing/pair-nearby', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ host, port })
+          body: JSON.stringify({ host, port }),
+          timeoutMs: 12000
         }),
   joinRemotePairing: (qr_payload, my_host, my_port) =>
     isCapacitorStandalone()

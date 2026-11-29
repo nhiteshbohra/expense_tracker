@@ -5,18 +5,28 @@ const pairingService = require('../services/pairingService');
 const syncEngineService = require('../services/syncEngineService');
 const operationLogService = require('../services/operationLogService');
 const backupService = require('../services/backupService');
+const { getLocalLanInterfaces, scanLanPeers } = require('../services/discoveryService');
 
 function createSyncController({ db, sseService }) {
+  const resolveLanIp = () => {
+    const ifaces = getLocalLanInterfaces();
+    return (ifaces[0] && ifaces[0].address) || '127.0.0.1';
+  };
+
   // ── Device Management ─────────────────────────────────────────────────────
   const getCurrentDevice = asyncHandler((req, res) => {
     const identity = pairingService.getLocalIdentity(db);
+    const lanIps = getLocalLanInterfaces().map((i) => i.address);
+    const activePort = Number(req.app.locals.servicePort || (req.socket && req.socket.localPort) || process.env.PORT || 18473);
     res.json({
       device_id: identity.device_id,
       device_name: identity.device_name,
       platform: identity.platform,
       fingerprint: identity.fingerprint,
       next_sequence: identity.next_sequence,
-      created_at: identity.created_at
+      created_at: identity.created_at,
+      lan_ips: lanIps,
+      port: activePort
     });
   });
 
@@ -65,27 +75,13 @@ function createSyncController({ db, sseService }) {
   });
 
   // ── QR-Based One-Time Pairing ─────────────────────────────────────────────
-  const resolveLanIp = () => {
-    const os = require('os');
-    const nets = os.networkInterfaces();
-    const candidates = [];
-    for (const [name, addrs] of Object.entries(nets)) {
-      for (const net of addrs || []) {
-        if (net.family === 'IPv4' && !net.internal) {
-          candidates.push({ name, address: net.address });
-        }
-      }
-    }
-    const preferred = candidates.find((c) => !c.name.startsWith('docker') && !c.address.startsWith('172.17.'));
-    return (preferred || candidates[0] || { address: '127.0.0.1' }).address;
-  };
-
   const createPairing = asyncHandler((req, res) => {
     let { host, port } = req.body || {};
     if (!host || host === 'localhost' || host === '::1') {
       host = resolveLanIp();
     }
-    const invitation = pairingService.createPairingInvitation(db, { host, port });
+    const activePort = Number(port || req.app.locals.servicePort || (req.socket && req.socket.localPort) || process.env.PORT || 18473);
+    const invitation = pairingService.createPairingInvitation(db, { host, port: activePort });
     res.status(201).json(invitation);
   });
 
@@ -205,9 +201,92 @@ function createSyncController({ db, sseService }) {
     res.json(result);
   });
 
-  // ── Network Diagnostics & Sync Sessions ───────────────────────────────────
+  // ── Network Diagnostics, Active LAN Discovery & Sync Sessions ─────────────
   const getDiagnostics = asyncHandler((req, res) => {
     res.json(syncEngineService.getNetworkDiagnostics(db));
+  });
+
+  const discoverNearby = asyncHandler(async (req, res) => {
+    const activePort = Number(req.app.locals.servicePort || (req.socket && req.socket.localPort) || process.env.PORT || 18473);
+    const skipSubnetScan = req.query.quick === '1';
+    const peers = await scanLanPeers({
+      db,
+      servicePort: activePort,
+      discovery: req.app.locals.discovery || null,
+      skipSubnetScan
+    });
+    res.json({
+      ok: true,
+      local_ips: getLocalLanInterfaces().map((i) => i.address),
+      port: activePort,
+      peers
+    });
+  });
+
+  const pairNearby = asyncHandler(async (req, res) => {
+    const host = String((req.body && req.body.host) || '').trim();
+    const port = Number((req.body && req.body.port) || 18473);
+    if (!host || !Number.isInteger(port) || port <= 0 || port > 65535) {
+      return res.status(400).json({ ok: false, error: 'Valid host and port are required', code: 'VALIDATION_ERROR' });
+    }
+
+    const baseUrl = `http://${host}:${port}`;
+    const createRes = await fetch(`${baseUrl}/api/pairing/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port })
+    });
+    const inv = await createRes.json().catch(() => ({}));
+    if (!createRes.ok || !inv.qr_payload) {
+      return res.status(createRes.status || 502).json({
+        ok: false,
+        error: inv.error || `Could not reach RupeeTrack at ${host}:${port}`,
+        code: 'PEER_UNREACHABLE'
+      });
+    }
+
+    const { generateEphemeralEcdh } = require('../services/cryptoService');
+    const identity = pairingService.getLocalIdentity(db);
+    const ecdh = generateEphemeralEcdh();
+    const myHost = resolveLanIp();
+    const myPort = Number(req.app.locals.servicePort || (req.socket && req.socket.localPort) || process.env.PORT || 18473);
+
+    const joinRes = await fetch(`${baseUrl}/api/pairing/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: inv.qr_payload.session_id,
+        pairing_token: inv.qr_payload.pairing_token,
+        device_id: identity.device_id,
+        device_name: identity.device_name,
+        platform: identity.platform,
+        public_key: identity.public_key,
+        fingerprint: identity.fingerprint,
+        ephemeral_public_key: ecdh.publicKey,
+        host: myHost,
+        port: myPort
+      })
+    });
+    const joinJson = await joinRes.json().catch(() => ({}));
+    if (!joinRes.ok) {
+      return res.status(joinRes.status).json(joinJson);
+    }
+
+    const approveRes = await fetch(`${baseUrl}/api/pairing/${encodeURIComponent(inv.session_id)}/approve`, {
+      method: 'POST'
+    });
+    if (!approveRes.ok) {
+      const errJson = await approveRes.json().catch(() => ({}));
+      return res.status(approveRes.status).json(errJson);
+    }
+
+    const device = pairingService.completeScannerPairing(db, {
+      session_id: inv.qr_payload.session_id,
+      qr_payload: { ...inv.qr_payload, host, port },
+      my_ephemeral_private_key: ecdh.privateKey
+    });
+    sseService.broadcast('pairing_completed', device);
+    res.status(201).json({ status: 'Paired', device, remote_session: joinJson });
   });
 
   const listSyncSessions = asyncHandler((req, res) => {
@@ -223,6 +302,10 @@ function createSyncController({ db, sseService }) {
     const { generateEphemeralEcdh } = require('../services/cryptoService');
     const identity = pairingService.getLocalIdentity(db);
     const ecdh = generateEphemeralEcdh();
+    const resolvedMyHost = (!my_host || my_host === 'localhost' || my_host === '::1')
+      ? resolveLanIp()
+      : my_host;
+    const resolvedMyPort = Number(my_port || req.app.locals.servicePort || (req.socket && req.socket.localPort) || process.env.PORT || 18473);
 
     const targetUrl = `http://${qr_payload.host}:${qr_payload.port}/api/pairing/join`;
     const joinRes = await fetch(targetUrl, {
@@ -237,8 +320,8 @@ function createSyncController({ db, sseService }) {
         public_key: identity.public_key,
         fingerprint: identity.fingerprint,
         ephemeral_public_key: ecdh.publicKey,
-        host: my_host || '127.0.0.1',
-        port: my_port || 18473
+        host: resolvedMyHost,
+        port: resolvedMyPort
       })
     });
     const joinJson = await joinRes.json();
@@ -314,6 +397,7 @@ function createSyncController({ db, sseService }) {
     rejectPairing,
     completeScannerPairing,
     joinRemotePairing,
+    pairNearby,
     handshake,
     pullOperations,
     pushOperations,
@@ -326,6 +410,7 @@ function createSyncController({ db, sseService }) {
     previewBackup,
     restoreBackup,
     getDiagnostics,
+    discoverNearby,
     listSyncSessions,
     listTags,
     createTag,

@@ -33,6 +33,7 @@ function startServer({
   const server = app.listen(port, host, () => {
     const address = server.address();
     const activePort = address && typeof address === 'object' ? address.port : port;
+    app.locals.servicePort = activePort;
     const localIp = getLocalIp();
     console.log('\n============================================================');
     console.log('⚡ RupeeTrack Desktop & Sync Engine running:');
@@ -52,6 +53,7 @@ function startServer({
             .finally(() => inFlightSyncs.delete(peer.device_id));
         }
       });
+      app.locals.discovery = discovery;
       discovery.start();
       server.once('close', () => discovery.stop());
     }
