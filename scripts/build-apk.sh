@@ -27,15 +27,32 @@ if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
   fi
 fi
 
-echo "2. Building Debug APK via Gradle..."
-cd android
-./gradlew assembleDebug --no-daemon
+if [[ -z "${ANDROID_KEYSTORE_PATH:-}" && -f "$HOME/.android/rupeetrack-keystore.env" ]]; then
+  # Load persistent local release keystore configuration
+  # shellcheck disable=SC1090
+  source "$HOME/.android/rupeetrack-keystore.env"
+fi
 
-APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+if [[ -n "${ANDROID_KEYSTORE_PATH:-}" && -f "${ANDROID_KEYSTORE_PATH}" ]]; then
+  echo "2. Building Release-signed APK via Gradle..."
+  cd android
+  ./gradlew assembleRelease --no-daemon
+  APK_PATH="app/build/outputs/apk/release/app-release.apk"
+else
+  echo "2. Warning: ANDROID_KEYSTORE_PATH not set — building Debug APK via Gradle..."
+  cd android
+  ./gradlew assembleDebug --no-daemon
+  APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+fi
+
 DEST_PATH="../RupeeTrack.apk"
 if [[ -f "$APK_PATH" ]]; then
   cp -f "$APK_PATH" "$DEST_PATH"
   echo "✅ APK built successfully: $(cd .. && pwd)/RupeeTrack.apk"
+  APKSIGNER="$(ls -1d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$APKSIGNER" && -x "$APKSIGNER" ]]; then
+    "$APKSIGNER" verify --print-certs "$DEST_PATH" | head -n 4 || true
+  fi
 else
   echo "❌ APK build failed."
   exit 1

@@ -6,8 +6,11 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
@@ -69,6 +72,21 @@ public class MainActivity extends BridgeActivity {
     private volatile String localDeviceId = "android-phone";
     private volatile String localDeviceName = Build.MODEL != null ? Build.MODEL : "Android-Phone";
     private volatile String localFingerprint = "ANDROID";
+    private volatile File pendingUpdateApkFile = null;
+
+    private final ActivityResultLauncher<Intent> installPermissionLauncher = registerForActivityResult(
+        new ActivityResultContracts.StartActivityForResult(),
+        result -> {
+            File pending = pendingUpdateApkFile;
+            if (pending == null || !pending.exists()) return;
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || getPackageManager().canRequestPackageInstalls()) {
+                pendingUpdateApkFile = null;
+                launchApkInstaller(pending);
+            } else {
+                notifyWeb("error", "Enable 'Allow from this source' for RupeeTrack, then tap Install Update again.");
+            }
+        }
+    );
 
     private static final class HttpResponse {
         final int status;
@@ -597,6 +615,40 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void launchApkInstaller(final File apkFile) {
+        if (apkFile == null || !apkFile.exists()) {
+            notifyWeb("error", "Downloaded APK not found");
+            return;
+        }
+        runOnUiThread(() -> {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+                    pendingUpdateApkFile = apkFile;
+                    notifyWeb("downloading", "Allow 'Install unknown apps' in Settings to continue...");
+                    Intent permIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())
+                    );
+                    installPermissionLauncher.launch(permIntent);
+                    return;
+                }
+                notifyWeb("installing", "Opening installer...");
+                Uri apkUri = FileProvider.getUriForFile(
+                    MainActivity.this,
+                    getPackageName() + ".fileprovider",
+                    apkFile
+                );
+                Intent intent = new Intent(Intent.ACTION_VIEW);
+                intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                intent.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+            } catch (Exception e) {
+                notifyWeb("error", e.getMessage() != null ? e.getMessage() : "Could not open Android installer");
+            }
+        });
+    }
+
     private class UpdaterBridge {
         @JavascriptInterface
         public void installApk(final String downloadUrl) {
@@ -612,10 +664,10 @@ public class MainActivity extends BridgeActivity {
                     notifyWeb("downloading", "Downloading update...");
                     String currentUrl = downloadUrl;
                     int redirects = 0;
-                    while (redirects < 5) {
+                    while (redirects < 8) {
                         URL url = new URL(currentUrl);
                         conn = (HttpURLConnection) url.openConnection();
-                        conn.setInstanceFollowRedirects(true);
+                        conn.setInstanceFollowRedirects(false);
                         conn.setRequestProperty("User-Agent", "RupeeTrack-Android-Updater");
                         conn.setConnectTimeout(15000);
                         conn.setReadTimeout(60000);
@@ -626,18 +678,23 @@ public class MainActivity extends BridgeActivity {
                             code == 307 || code == 308) {
                             String location = conn.getHeaderField("Location");
                             conn.disconnect();
-                            if (location == null) throw new Exception("Empty redirect");
+                            conn = null;
+                            if (location == null || !location.startsWith("https://")) {
+                                throw new Exception("Invalid update redirect URL");
+                            }
                             currentUrl = location;
                             redirects++;
                             continue;
                         }
                         if (code < 200 || code >= 300) {
-                            throw new Exception("Download failed (" + code + ")");
+                            throw new Exception("Download failed (HTTP " + code + ")");
                         }
                         break;
                     }
+                    if (conn == null) throw new Exception("Too many redirects while downloading update");
 
                     File apkFile = new File(getCacheDir(), "RupeeTrack-update.apk");
+                    if (apkFile.exists()) apkFile.delete();
                     try (InputStream in = conn.getInputStream();
                          FileOutputStream out = new FileOutputStream(apkFile)) {
                         byte[] buf = new byte[16384];
@@ -645,18 +702,14 @@ public class MainActivity extends BridgeActivity {
                         while ((len = in.read(buf)) != -1) {
                             out.write(buf, 0, len);
                         }
+                        out.getFD().sync();
+                    }
+                    if (apkFile.length() < 100000) {
+                        apkFile.delete();
+                        throw new Exception("Downloaded update file is incomplete");
                     }
 
-                    notifyWeb("installing", "Opening installer...");
-                    Uri apkUri = FileProvider.getUriForFile(
-                        MainActivity.this,
-                        getPackageName() + ".fileprovider",
-                        apkFile
-                    );
-                    Intent intent = new Intent(Intent.ACTION_VIEW);
-                    intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                    runOnUiThread(() -> startActivity(intent));
+                    launchApkInstaller(apkFile);
                 } catch (Exception e) {
                     notifyWeb("error", e.getMessage() != null ? e.getMessage() : "Update download failed");
                 } finally {

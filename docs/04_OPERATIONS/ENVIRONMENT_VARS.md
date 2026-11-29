@@ -15,3 +15,8 @@ Every environment variable utilized by this system MUST be declared in this regi
 | `RUPEETRACK_PARENT_PID` | Optional | - | Internal | Set by Tauri desktop host (`src-tauri/src/main.rs`) so the auto-updater cleanly exits the GUI window before installing |
 | `RUPEETRACK_EXEC_PATH` | Optional | `/usr/bin/rupeetrack` | Internal | Set by Tauri desktop host (`src-tauri/src/main.rs`) to relaunch the exact binary after an update installs |
 | `LOCALAPPDATA` | Optional | - | Internal | Windows standard environment variable used as fallback path to relaunch `RupeeTrack.exe` after silent NSIS install |
+| `ANDROID_KEYSTORE_PATH` | Required (Release APK) | `~/.android/rupeetrack-release.jks` via `rupeetrack-keystore.env` | Secret | Path to the persistent PKCS12 release keystore used by Gradle `signingConfigs.release` |
+| `ANDROID_KEYSTORE_PASSWORD` | Required (Release APK) | - | Secret | Keystore password for Android release APK signing (`ANDROID_KEYSTORE_PATH`) |
+| `ANDROID_KEY_ALIAS` | Optional (Release APK) | `rupeetrack` | Secret | Signing key alias inside the Android release keystore |
+| `ANDROID_KEY_PASSWORD` | Required (Release APK) | - | Secret | Private key password for `ANDROID_KEY_ALIAS` |
+| `ANDROID_KEYSTORE_BASE64` | Required (CI Release) | - | Secret | Base64-encoded release keystore stored in GitHub Actions secrets and decoded to `ANDROID_KEYSTORE_PATH` during release builds |

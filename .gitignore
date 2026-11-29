@@ -5,6 +5,9 @@ node_modules/
 .env
 .env.local
 .env.*.local
+*.jks
+*.keystore
+keystore.properties
 
 # Database files & SQLite WAL artifacts
 *.db

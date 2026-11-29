@@ -5,6 +5,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.7] - 2026-11-29
+### Fixed
+- **Android In-Place Upgrade & Persistent Release Signing**:
+  - Added persistent Android release keystore signing (`signingConfigs.release` in `android/app/build.gradle`) backed by GitHub Actions repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and `scripts/build-apk.sh` (`assembleRelease`) instead of ephemeral per-run debug keys, eliminating Android `"App not installed"` (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) signature mismatches across future releases.
+  - Improved `MainActivity.UpdaterBridge.installApk` to check `canRequestPackageInstalls()` on Android 8+, guide the user to `"Allow from this source"` if disabled and automatically resume installation upon return, enforce manual HTTPS redirect validation (`setInstanceFollowRedirects(false)`), flush (`getFD().sync()`), and verify downloaded APK integrity before launching Android PackageInstaller.
+
 ## [1.2.6] - 2026-11-29
 ### Changed
 - **Port-18473 Everywhere & Strict Mutual-Approval Key Exchange**:
