@@ -299,7 +299,7 @@
             <div class="cal-toolbar">
               <div class="cal-toolbar-nav">
                 <button type="button" class="month-nav-btn" id="cal-month-prev" aria-label="Previous month">&lsaquo;</button>
-                <span class="month-nav-label" id="cal-month-label">November 2026</span>
+                <button type="button" class="month-nav-label cal-month-jump" id="cal-month-label" title="Jump to month">November 2026</button>
                 <button type="button" class="month-nav-btn" id="cal-month-next" aria-label="Next month">&rsaquo;</button>
               </div>
               <div class="cal-toolbar-actions">
@@ -337,7 +337,8 @@
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" id="btn-cal-add-day">+ Add Entry</button>
               </div>
-              <div class="txn-list" id="calendar-day-txns"></div>
+              <div class="cal-day-summary-strip" id="calendar-day-summary" style="display:none;"></div>
+              <div class="txn-list cal-day-list" id="calendar-day-txns"></div>
             </div>
           </div>
         </section>
@@ -538,7 +539,7 @@
                   <span class="settings-chevron">&rsaquo;</span>
                 </button>
                 <button type="button" class="settings-row" id="btn-check-updates">
-                  <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.8 — Tap to check &amp; auto-install</span></div>
+                  <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.9 — Tap to check &amp; auto-install</span></div>
                   <span class="settings-chevron">&rsaquo;</span>
                 </button>
               </div>
@@ -1230,7 +1231,7 @@
         <div class="update-version-grid">
           <div class="update-version-card">
             <span class="update-version-lbl">Current Version</span>
-            <strong class="tabular" id="upd-current-ver">v1.2.8</strong>
+            <strong class="tabular" id="upd-current-ver">v1.2.9</strong>
           </div>
           <div class="update-version-card">
             <span class="update-version-lbl">Latest Release</span>

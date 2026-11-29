@@ -5,6 +5,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.9] - 2026-11-29
+### Changed
+- **Calendar UI Upgrade (Desktop & Android)**:
+  - Made `#calendar-day-panel` a full-height sticky inspector beside `.cal-board` on Desktop with a live 3-column **Day Summary Strip** (`Income`, `Expense`, `Day Net`), clickable `#cal-month-label` month-jump picker, uniform calendar row heights across all weeks, transfer activity indicators (`⇄`), and ultra-compact non-truncating mobile flow badges (`+48k`, `-12.5k`) + color dots verified on `360×800` Android (`CPH2239`).
+
+### Fixed
+- **Strict Same-IP & Self-Device Discovery Filtering**:
+  - Updated `MainActivity.java` (`getLocalIpv4Addresses`, `probeHttpPeer`, UDP listener in `DiscoveryBridge`), `public/assets/js/localStore.js`, and `src/services/discoveryService.js` to filter non-LAN cellular/tunnel/USB interfaces (`v4-*`, `clat`, `p2p`, `rndis`, `usb`), ignore `127.0.0.1`/loopback self-probes, verify peer `lan_ips` non-overlap and `fingerprint` inequality against self, auto-clear stale self-pointing `mm_server_url`, and include `initiator_approved`/`responder_approved` booleans in `localStore.pollIncomingPairingStatus`.
+- **Nearby Device Card Layout on 360dp Phones**:
+  - Switched `#nearby-devices-list` to single-column full-width layout (`minmax(0, 1fr)`) below `960px` and constrained `.nearby-device-addr` ellipsis + `.btn-pair-nearby` flex-shrink in `public/assets/css/styles.css` and `public/assets/js/app.js` so discovered peer hostnames and the `Pair` button never overflow on narrow phone screens.
+
 ## [1.2.8] - 2026-11-29
 ### Changed
 - **Full Desktop Linux & Mobile Phone UI Redesign**:

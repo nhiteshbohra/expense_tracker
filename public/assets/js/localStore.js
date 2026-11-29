@@ -685,14 +685,28 @@ export const localStore = {
   },
   discoverNearby: async (onProgress) => {
     const self = localStore.getCurrentDevice();
+    const selfIps = new Set(Array.isArray(self.lan_ips) ? self.lan_ips : []);
+    const isSelfPeer = (peer) => {
+      if (!peer || !peer.device_id) return true;
+      if (peer.device_id === self.device_id) return true;
+      if (self.fingerprint && peer.fingerprint && peer.fingerprint === self.fingerprint) return true;
+      if (peer.host && (selfIps.has(peer.host) || peer.host === '127.0.0.1' || peer.host === '0.0.0.0')) return true;
+      if (Array.isArray(peer.lan_ips) && peer.lan_ips.some((ip) => selfIps.has(ip))) return true;
+      return false;
+    };
+
     let savedHost = '';
     let savedPort = 18473;
     const saved = localStorage.getItem('mm_server_url');
     if (saved) {
       try {
         const u = new URL(saved);
-        savedHost = u.hostname;
-        savedPort = Number(u.port) || 18473;
+        if (selfIps.has(u.hostname) || u.hostname === '127.0.0.1') {
+          localStorage.removeItem('mm_server_url');
+        } else {
+          savedHost = u.hostname;
+          savedPort = Number(u.port) || 18473;
+        }
       } catch {}
     }
 
@@ -717,7 +731,7 @@ export const localStore = {
         };
         const guardTimer = setTimeout(() => finish([...found]), 8500);
         window.__onNearbyPeerFound = (peer) => {
-          if (peer && peer.device_id && peer.device_id !== self.device_id && !seenIds.has(peer.device_id)) {
+          if (!isSelfPeer(peer) && !seenIds.has(peer.device_id)) {
             seenIds.add(peer.device_id);
             found.push(peer);
             if (onProgress) onProgress([...found]);
@@ -726,7 +740,7 @@ export const localStore = {
         window.__onNearbyScanDone = (allPeers) => {
           if (Array.isArray(allPeers)) {
             allPeers.forEach((peer) => {
-              if (peer && peer.device_id && peer.device_id !== self.device_id && !seenIds.has(peer.device_id)) {
+              if (!isSelfPeer(peer) && !seenIds.has(peer.device_id)) {
                 seenIds.add(peer.device_id);
                 found.push(peer);
               }
@@ -743,19 +757,21 @@ export const localStore = {
       });
     }
 
-    // Fallback JS HTTP probe (smaller batches & generous timeout so WebView socket pool isn't starved)
+    // Fallback JS HTTP probe
     const found = [];
     const seenIds = new Set();
     const probeHost = async (host, port = 18473) => {
+      if (!host || selfIps.has(host) || host === '127.0.0.1') return;
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 1200);
       try {
         const res = await fetch(`http://${host}:${port}/api/devices/self`, { signal: ctrl.signal });
         if (!res.ok) return;
         const dev = await res.json();
-        if (dev && dev.device_id && dev.device_id !== self.device_id && !seenIds.has(dev.device_id)) {
+        const candidate = { ...dev, host, port, can_accept_http: true };
+        if (!isSelfPeer(candidate) && !seenIds.has(dev.device_id)) {
           seenIds.add(dev.device_id);
-          found.push({ ...dev, host, port, can_accept_http: true });
+          found.push(candidate);
           if (onProgress) onProgress([...found]);
         }
       } catch {} finally {
@@ -767,11 +783,11 @@ export const localStore = {
       await probeHost(savedHost, savedPort);
     }
 
-    // Check USB-tunneled / loopback server (adb reverse tcp:18473 tcp:18473) first
-    await probeHost('127.0.0.1', 18473);
-    if (found.length > 0) return found;
-
-    const prefixes = ['192.168.1', '192.168.0', '192.168.29', '192.168.43', '10.0.0', '172.20.10', '192.168.2', '192.168.31', '192.168.137'];
+    const prefixes = new Set(['192.168.1', '192.168.0', '192.168.29', '192.168.43']);
+    selfIps.forEach((ip) => {
+      const p = ip.split('.');
+      if (p.length === 4) prefixes.add(`${p[0]}.${p[1]}.${p[2]}`);
+    });
     for (const prefix of prefixes) {
       for (let start = 1; start <= 254; start += 8) {
         const batch = [];
@@ -963,6 +979,8 @@ export const localStore = {
       session_id: sess.session_id,
       local_approved: sess.local_approved,
       remote_approved: sess.remote_approved,
+      responder_approved: sess.local_approved === 1,
+      initiator_approved: sess.remote_approved === 1,
       device: sess.paired_device || null
     };
   },

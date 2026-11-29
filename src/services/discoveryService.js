@@ -147,11 +147,13 @@ function createDiscoveryService({ db, servicePort, discoveryPort = DEFAULT_DISCO
           const data = JSON.parse(msg.toString('utf8'));
           if (data.service !== SERVICE_TYPE || !data.device_id) return;
 
-          const identity = db.prepare('SELECT device_id FROM local_device_identity WHERE id = 1').get();
-          if (identity && data.device_id === identity.device_id) return;
+          const identity = db.prepare('SELECT device_id, fingerprint FROM local_device_identity WHERE id = 1').get();
+          if (identity && (data.device_id === identity.device_id || (data.fingerprint && data.fingerprint === identity.fingerprint))) return;
+          const selfIps = new Set(getLocalLanInterfaces().map((i) => i.address));
+          const peerPort = Number(data.port) || 0;
+          if (rinfo && (selfIps.has(rinfo.address) || rinfo.address === '127.0.0.1') && peerPort === Number(servicePort)) return;
 
           const nowIso = new Date().toISOString();
-          const peerPort = Number(data.port) || 0;
           const canAcceptHttp = data.can_accept_http !== undefined ? Boolean(data.can_accept_http) : peerPort > 0;
 
           // Record ALL discovered peers (paired or unpaired) in memory for Find Nearby
@@ -293,8 +295,9 @@ function probeHttpPeer(host, port, timeoutMs = 400) {
  * Active LAN scan combining UDP multicast/broadcast probe + fast parallel /24 HTTP scan.
  */
 async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeoutMs = 400, skipSubnetScan = false } = {}) {
-  const selfIdentity = db.prepare('SELECT device_id FROM local_device_identity WHERE id = 1').get();
+  const selfIdentity = db.prepare('SELECT device_id, fingerprint FROM local_device_identity WHERE id = 1').get();
   const selfId = selfIdentity ? selfIdentity.device_id : null;
+  const selfFp = selfIdentity ? selfIdentity.fingerprint : null;
   const pairedIds = new Set(
     db.prepare("SELECT device_id FROM devices WHERE status = 'Paired'").all().map((r) => r.device_id)
   );
@@ -302,6 +305,13 @@ async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeout
   const ifaces = getLocalLanInterfaces();
   const selfIps = new Set(ifaces.map((i) => i.address));
   const peerMap = new Map();
+  const isSelfPeer = (p) => {
+    if (!p || !p.device_id) return true;
+    if (p.device_id === selfId || (selfFp && p.fingerprint === selfFp)) return true;
+    if (p.host && (selfIps.has(p.host) || p.host === '127.0.0.1')) return true;
+    if (Array.isArray(p.lan_ips) && p.lan_ips.some((ip) => selfIps.has(ip))) return true;
+    return false;
+  };
 
   // 1. Trigger active UDP discover probe (instant response from Desktops + Android phones)
   const udpWait = (async () => {
@@ -309,7 +319,7 @@ async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeout
       discovery.sendDiscoverProbe();
       await new Promise((r) => setTimeout(r, 450));
       for (const p of discovery.getNearbyPeers()) {
-        if (p.device_id && p.device_id !== selfId) {
+        if (!isSelfPeer(p)) {
           peerMap.set(p.device_id, { ...p, paired: pairedIds.has(p.device_id) });
         }
       }
@@ -337,7 +347,7 @@ async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeout
       while (cursor < hosts.length) {
         const ip = hosts[cursor++];
         const peer = await probeHttpPeer(ip, servicePort, timeoutMs);
-        if (peer && peer.device_id !== selfId) {
+        if (peer && !isSelfPeer(peer)) {
           peerMap.set(peer.device_id, { ...peer, paired: pairedIds.has(peer.device_id) });
         }
       }
@@ -354,7 +364,7 @@ async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeout
   // Also include any UDP peers that replied while HTTP scan was running
   if (discovery && typeof discovery.getNearbyPeers === 'function') {
     for (const p of discovery.getNearbyPeers()) {
-      if (p.device_id && p.device_id !== selfId && !peerMap.has(p.device_id)) {
+      if (!isSelfPeer(p) && !peerMap.has(p.device_id)) {
         peerMap.set(p.device_id, { ...p, paired: pairedIds.has(p.device_id) });
       }
     }

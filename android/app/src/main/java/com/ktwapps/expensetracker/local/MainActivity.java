@@ -105,7 +105,10 @@ public class MainActivity extends BridgeActivity {
                 NetworkInterface iface = ifaces.nextElement();
                 if (iface.isLoopback() || !iface.isUp()) continue;
                 String name = iface.getName() != null ? iface.getName().toLowerCase(Locale.ROOT) : "";
-                if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun") || name.startsWith("dummy")) {
+                if (name.contains("rmnet") || name.contains("ccmni") || name.contains("clat") ||
+                    name.startsWith("v4-") || name.startsWith("tun") || name.startsWith("dummy") ||
+                    name.startsWith("p2p") || name.startsWith("rndis") || name.startsWith("usb") ||
+                    name.equals("lo")) {
                     continue;
                 }
                 Enumeration<InetAddress> addrs = iface.getInetAddresses();
@@ -410,7 +413,11 @@ public class MainActivity extends BridgeActivity {
         }, "RupeeTrack-UDP-Beacon").start();
     }
 
-    private JSONObject probeHttpPeer(String host, int port) {
+    private JSONObject probeHttpPeer(String host, int port, Set<String> selfIps) {
+        if (host == null || host.isEmpty() || "0.0.0.0".equals(host) || "127.0.0.1".equals(host) ||
+            (selfIps != null && selfIps.contains(host))) {
+            return null;
+        }
         HttpURLConnection conn = null;
         try {
             URL url = new URL("http://" + host + ":" + port + "/api/devices/self");
@@ -428,7 +435,15 @@ public class MainActivity extends BridgeActivity {
                 }
                 JSONObject dev = new JSONObject(sb.toString());
                 String id = dev.optString("device_id", "");
+                String fp = dev.optString("fingerprint", "");
                 if (id.isEmpty() || id.equals(localDeviceId)) return null;
+                if (!fp.isEmpty() && fp.equals(localFingerprint)) return null;
+                JSONArray remoteIps = dev.optJSONArray("lan_ips");
+                if (remoteIps != null && selfIps != null) {
+                    for (int i = 0; i < remoteIps.length(); i++) {
+                        if (selfIps.contains(remoteIps.optString(i, ""))) return null;
+                    }
+                }
                 dev.put("host", host);
                 dev.put("port", port);
                 dev.put("can_accept_http", true);
@@ -508,6 +523,9 @@ public class MainActivity extends BridgeActivity {
                     }
                 } catch (Exception ignored) {}
 
+                final List<String> localIpsSnapshot = getLocalIpv4Addresses();
+                final Set<String> selfSetSnapshot = new HashSet<>(localIpsSnapshot);
+
                 try {
                     // 1. Instant UDP discover probe on all broadcast & multicast addresses
                     Thread udpThread = new Thread(() -> {
@@ -532,14 +550,17 @@ public class MainActivity extends BridgeActivity {
                                     JSONObject msg = new JSONObject(text);
                                     if (!DISCOVERY_SERVICE.equals(msg.optString("service"))) continue;
                                     String id = msg.optString("device_id", "");
+                                    String fp = msg.optString("fingerprint", "");
                                     int p = msg.optInt("port", DEFAULT_SYNC_PORT);
-                                    if (id.isEmpty() || id.equals(localDeviceId) || p <= 0) continue;
                                     String rHost = rpkt.getAddress().getHostAddress();
+                                    if (id.isEmpty() || id.equals(localDeviceId) || p <= 0) continue;
+                                    if (!fp.isEmpty() && fp.equals(localFingerprint)) continue;
+                                    if (rHost == null || selfSetSnapshot.contains(rHost) || "127.0.0.1".equals(rHost)) continue;
                                     JSONObject peer = new JSONObject();
                                     peer.put("device_id", id);
                                     peer.put("device_name", msg.optString("device_name", "RupeeTrack Device"));
                                     peer.put("platform", msg.optString("platform", "Desktop"));
-                                    peer.put("fingerprint", msg.optString("fingerprint", ""));
+                                    peer.put("fingerprint", fp);
                                     peer.put("host", rHost);
                                     peer.put("port", p);
                                     peer.put("can_accept_http", true);
@@ -562,35 +583,27 @@ public class MainActivity extends BridgeActivity {
 
                     if (extraHost != null && !extraHost.trim().isEmpty()) {
                         final String cleanExtra = extraHost.trim();
-                        pool.submit(() -> {
-                            JSONObject peer = probeHttpPeer(cleanExtra, scanPort);
-                            if (peer != null && found.putIfAbsent(peer.optString("device_id"), peer) == null) {
-                                emitNearbyPeer(peer);
-                            }
-                        });
+                        if (!selfSetSnapshot.contains(cleanExtra) && !"127.0.0.1".equals(cleanExtra)) {
+                            pool.submit(() -> {
+                                JSONObject peer = probeHttpPeer(cleanExtra, scanPort, selfSetSnapshot);
+                                if (peer != null && found.putIfAbsent(peer.optString("device_id"), peer) == null) {
+                                    emitNearbyPeer(peer);
+                                }
+                            });
+                        }
                     }
 
-                    // USB adb reverse loopback check (note: localDeviceId filter prevents matching self)
-                    pool.submit(() -> {
-                        JSONObject peer = probeHttpPeer("127.0.0.1", DEFAULT_SYNC_PORT);
-                        if (peer != null && found.putIfAbsent(peer.optString("device_id"), peer) == null) {
-                            emitNearbyPeer(peer);
-                        }
-                    });
-
-                    List<String> localIps = getLocalIpv4Addresses();
-                    Set<String> selfSet = new HashSet<>(localIps);
                     Set<String> subnets = new HashSet<>();
-                    for (String ip : localIps) {
+                    for (String ip : localIpsSnapshot) {
                         int lastDot = ip.lastIndexOf('.');
                         if (lastDot > 0) subnets.add(ip.substring(0, lastDot));
                     }
                     for (String prefix : subnets) {
                         for (int i = 1; i <= 254; i++) {
                             final String candidate = prefix + "." + i;
-                            if (selfSet.contains(candidate)) continue;
+                            if (selfSetSnapshot.contains(candidate)) continue;
                             pool.submit(() -> {
-                                JSONObject peer = probeHttpPeer(candidate, DEFAULT_SYNC_PORT);
+                                JSONObject peer = probeHttpPeer(candidate, DEFAULT_SYNC_PORT, selfSetSnapshot);
                                 if (peer != null && found.putIfAbsent(peer.optString("device_id"), peer) == null) {
                                     emitNearbyPeer(peer);
                                 }
