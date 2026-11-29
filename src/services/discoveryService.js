@@ -363,12 +363,45 @@ async function scanLanPeers({ db, servicePort = 18473, discovery = null, timeout
   return Array.from(peerMap.values());
 }
 
+function sendUdpUnicastBurst(targetHost, payloadObj, targetPort = DEFAULT_DISCOVERY_PORT, { bursts = 3, intervalMs = 120 } = {}) {
+  if (!targetHost || !payloadObj) return;
+  const buf = Buffer.from(JSON.stringify({ service: SERVICE_TYPE, protocol_version: 1, ...payloadObj }), 'utf8');
+  let sock;
+  try {
+    sock = dgram.createSocket('udp4');
+  } catch (_) {
+    return;
+  }
+  let sent = 0;
+  const sendOne = () => {
+    if (!sock) return;
+    try {
+      sock.send(buf, 0, buf.length, targetPort, targetHost, () => {
+        sent += 1;
+        if (sent >= bursts) {
+          try { sock.close(); } catch (_) {}
+          sock = null;
+        }
+      });
+    } catch (_) {
+      try { sock.close(); } catch (_) {}
+      sock = null;
+    }
+  };
+  sendOne();
+  for (let i = 1; i < bursts; i += 1) {
+    const t = setTimeout(sendOne, i * intervalMs);
+    if (t.unref) t.unref();
+  }
+}
+
 module.exports = {
   createDiscoveryService,
   getLocalLanInterfaces,
   computeBroadcastAddress,
   scanLanPeers,
   probeHttpPeer,
+  sendUdpUnicastBurst,
   SERVICE_TYPE,
   MULTICAST_ADDR,
   DEFAULT_DISCOVERY_PORT

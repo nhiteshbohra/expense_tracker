@@ -10,6 +10,14 @@ const {
 const { AppError } = require('../utils/errors');
 
 const PAIRING_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const INTERACTIVE_PAIR_TTL_MS = 2 * 60 * 1000; // 2 minutes for live pair request popups
+
+function formatVerificationCode(sessionId) {
+  const hex = sha256Hex(String(sessionId || '')).slice(0, 8);
+  const num = parseInt(hex, 16) % 1000000;
+  const padded = String(num).padStart(6, '0');
+  return `${padded.slice(0, 3)} ${padded.slice(3)}`;
+}
 
 function getLocalIdentity(db) {
   return db.prepare('SELECT * FROM local_device_identity WHERE id = 1').get();
@@ -108,7 +116,16 @@ function joinPairingSession(db, { session_id, pairing_token, device_id, device_n
     session_id
   );
 
-  return db.prepare('SELECT session_id, remote_device_id, remote_device_name, remote_platform, remote_fingerprint, local_approved, remote_approved, status, expires_at FROM pairing_sessions WHERE session_id = ?').get(session_id);
+  const joined = db.prepare('SELECT session_id, remote_device_id, remote_device_name, remote_platform, remote_fingerprint, local_approved, remote_approved, status, expires_at FROM pairing_sessions WHERE session_id = ?').get(session_id);
+
+  // If local side already initiated & approved this session (e.g. Desktop -> Android UDP pair request),
+  // complete ECDH key derivation and trust commitment immediately in one round-trip.
+  if (joined && joined.local_approved === 1 && joined.remote_approved === 1) {
+    const completed = approvePairing(db, session_id);
+    return { ...joined, status: completed.status, completed: true, device: completed.device };
+  }
+
+  return joined;
 }
 
 /**
@@ -251,10 +268,177 @@ function deletePairedDevice(db, deviceId) {
   return { deleted: true, device_id: deviceId };
 }
 
+/**
+ * Create a pending incoming pairing request initiated by a nearby device (Android or Desktop).
+ * Local user must click "Accept & Pair" before ECDH shared secret is committed.
+ */
+function createIncomingPairingRequest(db, { device_id, device_name, platform, public_key, fingerprint, ephemeral_public_key, host, port }) {
+  if (!device_id || !public_key || !ephemeral_public_key) {
+    throw new AppError('Incomplete pairing request (device_id, public_key, ephemeral_public_key required)', 400, 'INVALID_PAIRING_PAYLOAD');
+  }
+  const identity = getLocalIdentity(db);
+  if (device_id === identity.device_id) {
+    throw new AppError('Cannot pair a device with itself', 400, 'SELF_PAIRING');
+  }
+
+  const sessionId = generateUuid();
+  const token = generateRandomToken(24);
+  const tokenHash = sha256Hex(token);
+  const ecdh = generateEphemeralEcdh();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + INTERACTIVE_PAIR_TTL_MS).toISOString();
+  const resolvedFingerprint = fingerprint || sha256Hex(Buffer.from(String(public_key))).slice(0, 16).toUpperCase();
+
+  db.prepare(`
+    INSERT INTO pairing_sessions (
+      session_id, token_hash, ephemeral_public_key, ephemeral_private_key,
+      remote_device_id, remote_device_name, remote_platform,
+      remote_public_key, remote_fingerprint, remote_ephemeral_key,
+      remote_host, remote_port, local_approved, remote_approved,
+      status, expires_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, 'Pending', ?, ?)
+  `).run(
+    sessionId,
+    tokenHash,
+    ecdh.publicKey,
+    ecdh.privateKey,
+    device_id,
+    device_name || 'Nearby Device',
+    platform || 'Unknown',
+    public_key,
+    resolvedFingerprint,
+    ephemeral_public_key,
+    host || null,
+    port ? Number(port) : null,
+    expiresAt,
+    now.toISOString()
+  );
+
+  return {
+    session_id: sessionId,
+    verification_code: formatVerificationCode(sessionId),
+    status: 'Pending',
+    expires_at: expiresAt,
+    remote: {
+      device_id,
+      device_name: device_name || 'Nearby Device',
+      platform: platform || 'Unknown',
+      fingerprint: resolvedFingerprint,
+      host: host || null,
+      port: port ? Number(port) : null
+    }
+  };
+}
+
+/**
+ * Create an outgoing pairing session pre-approved on the local Desktop side (local_approved = 1)
+ * to send as a live notification to an Android device over LAN UDP.
+ */
+function createOutgoingUdpPairing(db, { host, port } = {}) {
+  const identity = getLocalIdentity(db);
+  const sessionId = generateUuid();
+  const token = generateRandomToken(24);
+  const tokenHash = sha256Hex(token);
+  const ecdh = generateEphemeralEcdh();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + INTERACTIVE_PAIR_TTL_MS).toISOString();
+  const verificationCode = formatVerificationCode(sessionId);
+
+  db.prepare(`
+    INSERT INTO pairing_sessions (
+      session_id, token_hash, ephemeral_public_key, ephemeral_private_key,
+      local_approved, remote_approved, status, expires_at, created_at
+    ) VALUES (?, ?, ?, ?, 1, 0, 'Pending', ?, ?)
+  `).run(sessionId, tokenHash, ecdh.publicKey, ecdh.privateKey, expiresAt, now.toISOString());
+
+  return {
+    session_id: sessionId,
+    verification_code: verificationCode,
+    expires_at: expiresAt,
+    payload: {
+      protocol: 'expensetracker-pair-v1',
+      session_id: sessionId,
+      pairing_token: token,
+      verification_code: verificationCode,
+      device_id: identity.device_id,
+      device_name: identity.device_name,
+      platform: identity.platform,
+      public_key: identity.public_key,
+      fingerprint: identity.fingerprint,
+      ephemeral_public_key: ecdh.publicKey,
+      host: host || '127.0.0.1',
+      port: Number(port) || 18473,
+      expires_at: expiresAt
+    }
+  };
+}
+
+function listPendingIncomingRequests(db) {
+  const nowIso = new Date().toISOString();
+  db.prepare("UPDATE pairing_sessions SET status = 'Expired' WHERE status = 'Pending' AND expires_at < ?").run(nowIso);
+  const rows = db.prepare(`
+    SELECT session_id, remote_device_id, remote_device_name, remote_platform,
+           remote_fingerprint, remote_host, remote_port, expires_at, created_at
+    FROM pairing_sessions
+    WHERE status = 'Pending' AND remote_approved = 1 AND local_approved = 0 AND remote_device_id IS NOT NULL
+    ORDER BY created_at DESC
+  `).all();
+  return rows.map((r) => ({
+    session_id: r.session_id,
+    verification_code: formatVerificationCode(r.session_id),
+    device_id: r.remote_device_id,
+    device_name: r.remote_device_name || 'Nearby Device',
+    platform: r.remote_platform || 'Unknown',
+    fingerprint: r.remote_fingerprint || '',
+    host: r.remote_host || '',
+    port: r.remote_port || 0,
+    expires_at: r.expires_at,
+    created_at: r.created_at
+  }));
+}
+
+function getPairingRequestStatus(db, sessionId) {
+  const session = db.prepare('SELECT * FROM pairing_sessions WHERE session_id = ?').get(sessionId);
+  if (!session) throw new AppError('Pairing session not found', 404, 'PAIRING_NOT_FOUND');
+
+  if (session.status === 'Pending' && new Date(session.expires_at).getTime() < Date.now()) {
+    db.prepare("UPDATE pairing_sessions SET status = 'Expired' WHERE session_id = ?").run(sessionId);
+    return { session_id: sessionId, status: 'Expired' };
+  }
+
+  if (session.status === 'Completed') {
+    const identity = getLocalIdentity(db);
+    return {
+      session_id: sessionId,
+      status: 'Completed',
+      verification_code: formatVerificationCode(sessionId),
+      ephemeral_public_key: session.ephemeral_public_key,
+      device: {
+        device_id: identity.device_id,
+        device_name: identity.device_name,
+        platform: identity.platform,
+        public_key: identity.public_key,
+        fingerprint: identity.fingerprint
+      }
+    };
+  }
+
+  return {
+    session_id: sessionId,
+    status: session.status,
+    verification_code: formatVerificationCode(sessionId)
+  };
+}
+
 module.exports = {
   getLocalIdentity,
   renameLocalDevice,
+  formatVerificationCode,
   createPairingInvitation,
+  createIncomingPairingRequest,
+  createOutgoingUdpPairing,
+  listPendingIncomingRequests,
+  getPairingRequestStatus,
   joinPairingSession,
   approvePairing,
   rejectPairing,

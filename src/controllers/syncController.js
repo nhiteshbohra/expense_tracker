@@ -5,9 +5,16 @@ const pairingService = require('../services/pairingService');
 const syncEngineService = require('../services/syncEngineService');
 const operationLogService = require('../services/operationLogService');
 const backupService = require('../services/backupService');
-const { getLocalLanInterfaces, scanLanPeers } = require('../services/discoveryService');
+const { getLocalLanInterfaces, scanLanPeers, sendUdpUnicastBurst } = require('../services/discoveryService');
 
 function createSyncController({ db, sseService }) {
+  const outgoingSessions = new Map();
+  const pruneOutgoing = () => {
+    const now = Date.now();
+    for (const [k, v] of outgoingSessions.entries()) {
+      if (v.expiresAtMs < now) outgoingSessions.delete(k);
+    }
+  };
   const resolveLanIp = () => {
     const ifaces = getLocalLanInterfaces();
     return (ifaces[0] && ifaces[0].address) || '127.0.0.1';
@@ -87,19 +94,173 @@ function createSyncController({ db, sseService }) {
 
   const joinPairing = asyncHandler((req, res) => {
     const session = pairingService.joinPairingSession(db, req.body || {});
-    sseService.broadcast('pairing_joined', session);
+    if (session && session.completed) {
+      sseService.broadcast('pairing_approved', { session_id: session.session_id, status: 'Completed', device: session.device });
+    } else {
+      sseService.broadcast('pairing_joined', session);
+    }
     res.json(session);
   });
 
   const approvePairing = asyncHandler((req, res) => {
     const result = pairingService.approvePairing(db, req.params.sessionId);
-    sseService.broadcast('pairing_approved', result);
+    sseService.broadcast('pairing_approved', { ...result, session_id: req.params.sessionId });
     res.json(result);
   });
 
   const rejectPairing = asyncHandler((req, res) => {
     const result = pairingService.rejectPairing(db, req.params.sessionId);
+    sseService.broadcast('pairing_rejected', { ...result, session_id: req.params.sessionId });
     res.json(result);
+  });
+
+  const receivePairingRequest = asyncHandler((req, res) => {
+    const remoteIp = String(req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+    const body = req.body || {};
+    const created = pairingService.createIncomingPairingRequest(db, {
+      ...body,
+      host: body.host || remoteIp || null
+    });
+    sseService.broadcast('pairing_request', {
+      session_id: created.session_id,
+      verification_code: created.verification_code,
+      expires_at: created.expires_at,
+      ...created.remote
+    });
+    res.status(201).json(created);
+  });
+
+  const listPendingPairingRequests = asyncHandler((req, res) => {
+    res.json(pairingService.listPendingIncomingRequests(db));
+  });
+
+  const getPairingRequestStatus = asyncHandler((req, res) => {
+    res.json(pairingService.getPairingRequestStatus(db, req.params.sessionId));
+  });
+
+  const initiatePairing = asyncHandler(async (req, res) => {
+    pruneOutgoing();
+    const { host, port, device_id, device_name, platform, can_accept_http } = req.body || {};
+    const targetHost = String(host || '').trim();
+    const targetPort = Number(port) || 0;
+    const myHost = resolveLanIp();
+    const myPort = Number(req.app.locals.servicePort || (req.socket && req.socket.localPort) || process.env.PORT || 18473);
+
+    if (!targetHost) {
+      return res.status(400).json({ ok: false, error: 'Target host is required', code: 'VALIDATION_ERROR' });
+    }
+
+    // Mode A: Target is an Android phone (no HTTP listener) -> send live UDP pairing notification!
+    if (can_accept_http === false || targetPort <= 0) {
+      const out = pairingService.createOutgoingUdpPairing(db, { host: myHost, port: myPort });
+      sendUdpUnicastBurst(targetHost, {
+        type: 'pair_request',
+        ...out.payload
+      });
+      return res.status(201).json({
+        mode: 'udp',
+        status: 'Pending',
+        session_id: out.session_id,
+        verification_code: out.verification_code,
+        expires_at: out.expires_at,
+        target_name: device_name || targetHost,
+        target_platform: platform || 'Android',
+        host: targetHost
+      });
+    }
+
+    // Mode B: Target is a Desktop host -> POST /api/pairing/request so target pops up Accept/Decline notification!
+    const { generateEphemeralEcdh } = require('../services/cryptoService');
+    const identity = pairingService.getLocalIdentity(db);
+    const ecdh = generateEphemeralEcdh();
+
+    const resp = await fetch(`http://${targetHost}:${targetPort}/api/pairing/request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        device_id: identity.device_id,
+        device_name: identity.device_name,
+        platform: identity.platform,
+        public_key: identity.public_key,
+        fingerprint: identity.fingerprint,
+        ephemeral_public_key: ecdh.publicKey,
+        host: myHost,
+        port: myPort
+      })
+    });
+    const json = await resp.json().catch(() => ({}));
+    if (!resp.ok || !json.session_id) {
+      return res.status(resp.status || 502).json({
+        ok: false,
+        error: json.error || `Could not reach RupeeTrack at ${targetHost}:${targetPort}`,
+        code: 'PEER_UNREACHABLE'
+      });
+    }
+
+    outgoingSessions.set(json.session_id, {
+      host: targetHost,
+      port: targetPort,
+      privateKey: ecdh.privateKey,
+      expiresAtMs: Date.now() + 3 * 60 * 1000
+    });
+
+    res.status(201).json({
+      mode: 'http',
+      status: 'Pending',
+      session_id: json.session_id,
+      verification_code: json.verification_code,
+      expires_at: json.expires_at,
+      target_name: device_name || targetHost,
+      target_platform: platform || 'Desktop',
+      host: targetHost,
+      port: targetPort
+    });
+  });
+
+  const pollOutgoingPairing = asyncHandler(async (req, res) => {
+    pruneOutgoing();
+    const sessionId = req.params.sessionId;
+    const tracked = outgoingSessions.get(sessionId);
+
+    // If not in outgoing HTTP map, check local DB (UDP Desktop -> Android flow)
+    if (!tracked) {
+      const localStatus = pairingService.getPairingRequestStatus(db, sessionId);
+      if (localStatus.status === 'Completed') {
+        const sess = db.prepare('SELECT remote_device_id FROM pairing_sessions WHERE session_id = ?').get(sessionId);
+        const peer = sess && sess.remote_device_id
+          ? db.prepare('SELECT device_id, device_name, platform, fingerprint, host, port, status, paired_at FROM devices WHERE device_id = ?').get(sess.remote_device_id)
+          : null;
+        return res.json({ status: 'Completed', session_id: sessionId, device: peer });
+      }
+      return res.json(localStatus);
+    }
+
+    const resp = await fetch(`http://${tracked.host}:${tracked.port}/api/pairing/request/${encodeURIComponent(sessionId)}/status`);
+    const json = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return res.status(resp.status).json(json);
+    }
+
+    if (json.status === 'Completed' && json.device && json.ephemeral_public_key) {
+      const device = pairingService.completeScannerPairing(db, {
+        session_id: sessionId,
+        qr_payload: {
+          ...json.device,
+          ephemeral_public_key: json.ephemeral_public_key,
+          host: tracked.host,
+          port: tracked.port
+        },
+        my_ephemeral_private_key: tracked.privateKey
+      });
+      outgoingSessions.delete(sessionId);
+      sseService.broadcast('pairing_completed', device);
+      return res.json({ status: 'Completed', session_id: sessionId, device });
+    }
+
+    if (json.status === 'Rejected' || json.status === 'Expired') {
+      outgoingSessions.delete(sessionId);
+    }
+    res.json(json);
   });
 
   const completeScannerPairing = asyncHandler((req, res) => {
@@ -392,6 +553,11 @@ function createSyncController({ db, sseService }) {
     resumeDevice,
     deleteDevice,
     createPairing,
+    receivePairingRequest,
+    listPendingPairingRequests,
+    getPairingRequestStatus,
+    initiatePairing,
+    pollOutgoingPairing,
     joinPairing,
     approvePairing,
     rejectPairing,

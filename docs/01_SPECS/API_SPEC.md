@@ -80,3 +80,10 @@
 - `GET /api/devices/self` — Returns local device identity plus active non-virtual `lan_ips` (`string[]`) and listening `port` (`number`).
 - `GET /api/devices/nearby` (optional `?quick=1`) — Sends an active UDP multicast + subnet broadcast `discover` probe on port `41234`, runs a parallel `/24` LAN HTTP scan on port `18473`, merges unpaired and paired devices (including Android UDP beacons), and returns `{ ok, local_ips, port, peers }`.
 - `POST /api/pairing/pair-nearby` — Accepts `{ host, port }` and executes full mutual ECDH pairing (`create` → `join` → `approve` → `completeScannerPairing`) with a discovered RupeeTrack Desktop host on the LAN.
+
+### Mutual-Approval Live Notification Pairing (`v1.2.4`)
+- `POST /api/pairing/initiate` — Initiates an interactive mutual-approval pairing request to a discovered Desktop (HTTP `POST /api/pairing/request`) or Android device (LAN UDP `pair_request` burst on port `41234`), returning `{ mode, status, session_id, verification_code, expires_at }`.
+- `POST /api/pairing/request` — Receives an incoming ECDH `P-256` pairing request from a nearby peer, stores a 2-minute pending session, and broadcasts an SSE `pairing_request` event so the receiving device pops up an **Accept & Pair / Decline** notification with matching 6-digit verification code.
+- `GET /api/pairing/pending` — Lists active pending incoming pairing requests awaiting local approval.
+- `GET /api/pairing/request/:sessionId/status` — Returns `{ status, ephemeral_public_key, device }` once approved (or `Pending` / `Rejected` / `Expired`).
+- `GET /api/pairing/outgoing/:sessionId/poll` — Polls an outgoing pairing request and completes local ECDH shared-secret derivation the moment the peer accepts.

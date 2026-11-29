@@ -5,6 +5,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-11-29
+### Added
+- **AirDrop / LocalSend-Style Live Notification Mutual Pairing (Zero QR Required)**:
+  - Clicking **Find Nearby Devices** lists all nearby RupeeTrack Desktops and Android phones on the same Wi-Fi network, each with a clickable card and **Pair** button.
+  - Clicking **Pair** sends a live pairing notification to the other device (via HTTP + SSE for Desktop targets, and LAN UDP `pair_request` on port `41234` for Android targets) with a matching 6-digit **ECDH P-256 Verification Code** (`#modal-outgoing-pair` on sender, `#modal-incoming-pair` popup on any view of receiver).
+  - When the other device clicks **Accept & Pair**, both sides exchange ephemeral ECDH `P-256` public keys, derive an identical shared encryption/HMAC key, mark each other as `Paired`, and immediately run an encrypted sync — no QR code scanning required! (QR and Connect-by-IP remain available under **Advanced**.)
+
 ## [1.2.3] - 2026-11-29
 ### Changed & Fixed
 - **Professional Calendar Redesign (`#view-calendar`)**:

@@ -1527,12 +1527,26 @@ function connectSSE() {
         const total = Number(d.pulled || 0) + Number(d.pushed || 0) + Number(d.applied || 0);
         const peer = d.peer_name ? ` · ${d.peer_name}` : '';
         showLiveSyncStatus(total > 0 ? `Synced +${total}${peer}` : `Synced${peer}`);
+      } else if (msg.event === 'pairing_request' && msg.data) {
+        if (typeof window.__onIncomingPairRequest === 'function') {
+          window.__onIncomingPairRequest(msg.data);
+        }
+        return;
+      } else if ((msg.event === 'pairing_approved' || msg.event === 'pairing_rejected') && msg.data) {
+        if (typeof window.__onOutgoingPairEvent === 'function') {
+          window.__onOutgoingPairEvent(msg.event, msg.data);
+        }
       }
     } catch (_) {}
     loadAllData();
   });
   evtSource.onopen = () => {
     syncAndLoad();
+    api.listPendingPairingRequests().then((reqs) => {
+      if (Array.isArray(reqs) && reqs.length > 0 && typeof window.__onIncomingPairRequest === 'function') {
+        window.__onIncomingPairRequest(reqs[0]);
+      }
+    }).catch(() => {});
   };
   evtSource.onerror = () => {
     updateSyncBadge();
@@ -2200,7 +2214,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let updateInProgress = false;
   let lastUpdateInfo = null;
-  const APP_FALLBACK_VERSION = '1.2.3';
+  const APP_FALLBACK_VERSION = '1.2.4';
 
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');
@@ -2712,17 +2726,15 @@ window.addEventListener('DOMContentLoaded', () => {
     const targetPort = Number(parsedUrl.port) || 18473;
     const fullUrl = `http://${targetHost}:${targetPort}`;
     document.getElementById('apk-server-url-input').value = fullUrl;
-    if (btn) { btn.disabled = true; btn.textContent = 'Pairing...'; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Requesting...'; }
     try {
-      const res = await api.pairWithNearbyHost(targetHost, targetPort);
-      if (isCapacitorNative()) localStorage.setItem('mm_server_url', fullUrl);
-      resetRemoteCircuitBreaker();
-      if (res.device?.device_id) {
-        await api.syncPeer(res.device.device_id).catch(() => {});
-      }
-      showToast('✓', `Paired with ${res.device?.device_name || targetHost}`);
-      await loadAllData();
-      loadDevicesAndSyncView();
+      await startMutualPairing({
+        host: targetHost,
+        port: targetPort,
+        device_name: targetHost,
+        platform: 'Desktop',
+        can_accept_http: true
+      });
     } catch (err) {
       showToast('!', err.message || `Could not reach RupeeTrack at ${targetHost}:${targetPort}`);
     } finally {
@@ -2822,6 +2834,155 @@ window.addEventListener('DOMContentLoaded', () => {
     closeModal('modal-pairing');
   });
 
+  // ── Mutual-Approval Live Pairing Notification (AirDrop / LocalSend style) ──
+  let pendingIncomingPair = null;
+  let activeOutgoingSession = null;
+  let outgoingPollTimer = null;
+
+  function stopOutgoingPolling() {
+    if (outgoingPollTimer) {
+      clearInterval(outgoingPollTimer);
+      outgoingPollTimer = null;
+    }
+    activeOutgoingSession = null;
+  }
+
+  function showIncomingPairModal(req) {
+    if (!req || !req.session_id) return;
+    pendingIncomingPair = req;
+    const devEl = document.getElementById('incoming-pair-device');
+    const subEl = document.getElementById('incoming-pair-subtitle');
+    const codeEl = document.getElementById('incoming-pair-code');
+    const acceptBtn = document.getElementById('btn-incoming-pair-accept');
+    const declineBtn = document.getElementById('btn-incoming-pair-decline');
+    if (devEl) devEl.textContent = `${req.device_name || 'Nearby Device'} (${req.platform || 'Device'})`;
+    if (subEl) {
+      const addr = req.host ? ` at ${req.host}${req.port ? `:${req.port}` : ''}` : '';
+      subEl.textContent = `Device${addr} wants to pair and exchange encrypted sync keys with you.`;
+    }
+    if (codeEl) codeEl.textContent = req.verification_code || 'ECDH';
+    if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = 'Accept & Pair'; }
+    if (declineBtn) declineBtn.disabled = false;
+    openModal('modal-incoming-pair');
+  }
+  window.__onIncomingPairRequest = showIncomingPairModal;
+
+  document.getElementById('btn-incoming-pair-accept')?.addEventListener('click', async () => {
+    if (!pendingIncomingPair) return;
+    const req = pendingIncomingPair;
+    const acceptBtn = document.getElementById('btn-incoming-pair-accept');
+    const declineBtn = document.getElementById('btn-incoming-pair-decline');
+    if (acceptBtn) { acceptBtn.disabled = true; acceptBtn.textContent = 'Exchanging keys...'; }
+    if (declineBtn) declineBtn.disabled = true;
+    try {
+      const res = await api.acceptIncomingPairing(req);
+      pendingIncomingPair = null;
+      closeModal('modal-incoming-pair');
+      showToast('✓', `Paired with ${req.device_name || 'Device'}! Syncing...`);
+      const peerId = res?.device?.device_id || req.device_id;
+      if (peerId) {
+        resetRemoteCircuitBreaker();
+        await api.syncPeer(peerId).catch(() => {});
+      }
+      await loadAllData();
+      if (state.currentView === 'devices') loadDevicesAndSyncView();
+    } catch (err) {
+      showToast('!', err.message || 'Could not complete pairing');
+      if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = 'Accept & Pair'; }
+      if (declineBtn) declineBtn.disabled = false;
+    }
+  });
+
+  document.getElementById('btn-incoming-pair-decline')?.addEventListener('click', async () => {
+    const req = pendingIncomingPair;
+    pendingIncomingPair = null;
+    closeModal('modal-incoming-pair');
+    if (req) {
+      await api.declineIncomingPairing(req).catch(() => {});
+      showToast('ℹ', `Declined pairing request from ${req.device_name || 'device'}`);
+    }
+  });
+
+  async function handleOutgoingPairedSuccess(device, fallbackName) {
+    stopOutgoingPolling();
+    const statusEl = document.getElementById('outgoing-pair-status');
+    if (statusEl) statusEl.textContent = 'Keys exchanged! Syncing data…';
+    if (device?.device_id) {
+      resetRemoteCircuitBreaker();
+      await api.syncPeer(device.device_id).catch(() => {});
+    }
+    closeModal('modal-outgoing-pair');
+    const panel = document.getElementById('nearby-devices-panel');
+    if (panel) panel.style.display = 'none';
+    showToast('✓', `Paired & synced with ${device?.device_name || fallbackName}`);
+    await loadAllData();
+    loadDevicesAndSyncView();
+  }
+
+  window.__onOutgoingPairEvent = (eventName, data) => {
+    if (!activeOutgoingSession || !data) return;
+    if (data.session_id && data.session_id !== activeOutgoingSession.session_id) return;
+    if (eventName === 'pairing_approved') {
+      handleOutgoingPairedSuccess(data.device, activeOutgoingSession.target_name);
+    } else if (eventName === 'pairing_rejected') {
+      const targetName = activeOutgoingSession.target_name;
+      stopOutgoingPolling();
+      closeModal('modal-outgoing-pair');
+      showToast('!', `Pairing declined by ${targetName}`);
+    }
+  };
+
+  async function startMutualPairing(peer) {
+    stopOutgoingPolling();
+    const devEl = document.getElementById('outgoing-pair-device');
+    const codeEl = document.getElementById('outgoing-pair-code');
+    const statusEl = document.getElementById('outgoing-pair-status');
+    const targetName = peer.device_name || peer.host || 'Device';
+    if (devEl) devEl.textContent = `${targetName} (${peer.platform || 'Device'})`;
+    if (codeEl) codeEl.textContent = '--- ---';
+    if (statusEl) statusEl.textContent = `Sending pairing request to ${targetName}…`;
+    openModal('modal-outgoing-pair');
+
+    const init = await api.initiatePairing(peer);
+    activeOutgoingSession = { session_id: init.session_id, target_name: targetName };
+    if (codeEl) codeEl.textContent = init.verification_code || 'ECDH';
+    if (statusEl) statusEl.textContent = `Notification sent! Tap "Accept & Pair" on ${targetName}…`;
+
+    const startedAt = Date.now();
+    outgoingPollTimer = setInterval(async () => {
+      if (!activeOutgoingSession) {
+        stopOutgoingPolling();
+        return;
+      }
+      if (Date.now() - startedAt > 95000) {
+        stopOutgoingPolling();
+        if (statusEl) statusEl.textContent = 'Pairing request timed out. Please try again.';
+        return;
+      }
+      try {
+        const st = await api.pollOutgoingPairing(activeOutgoingSession.session_id);
+        if (!activeOutgoingSession) return;
+        if (st.status === 'Completed') {
+          await handleOutgoingPairedSuccess(st.device, targetName);
+        } else if (st.status === 'Rejected') {
+          stopOutgoingPolling();
+          closeModal('modal-outgoing-pair');
+          showToast('!', `Pairing declined by ${targetName}`);
+        } else if (st.status === 'Expired') {
+          stopOutgoingPolling();
+          closeModal('modal-outgoing-pair');
+          showToast('!', 'Pairing request expired');
+        }
+      } catch (_) {}
+    }, 1000);
+  }
+
+  document.getElementById('btn-outgoing-pair-cancel')?.addEventListener('click', () => {
+    stopOutgoingPolling();
+    closeModal('modal-outgoing-pair');
+  });
+  document.querySelector('[data-close="modal-outgoing-pair"]')?.addEventListener('click', stopOutgoingPolling);
+
   document.getElementById('btn-find-nearby')?.addEventListener('click', async () => {
     const panel = document.getElementById('nearby-devices-panel');
     const list = document.getElementById('nearby-devices-list');
@@ -2831,53 +2992,50 @@ window.addEventListener('DOMContentLoaded', () => {
     if (status) status.textContent = 'Scanning Wi-Fi...';
     list.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">Looking for RupeeTrack devices on your Wi-Fi...</span>';
 
+    let discoveredPeers = [];
     const renderNearby = (items) => {
       if (!items || items.length === 0) return;
-      list.innerHTML = items.map((d) => {
+      discoveredPeers = items;
+      list.innerHTML = items.map((d, idx) => {
         const portNum = Number(d.port) || 0;
-        const canDirectPair = d.can_accept_http !== false && portNum > 0;
-        const addrText = canDirectPair ? `${escapeHtml(d.host)}:${portNum}` : `${escapeHtml(d.host)} · Phone`;
-        const actionBtn = canDirectPair
-          ? `<button class="btn btn-primary btn-sm btn-pair-nearby" data-host="${escapeHtml(d.host)}" data-port="${portNum}">${d.paired ? 'Re-pair' : 'Pair'}</button>`
-          : `<button class="btn btn-secondary btn-sm btn-pair-open-qr">Show QR</button>`;
-        const helperLine = canDirectPair
-          ? ''
-          : '<div style="font-size:11.5px; color:var(--text-dim); margin-top:4px;">On your phone, tap Find Nearby → Pair, or scan this PC\'s QR code.</div>';
+        const canDirectHttp = d.can_accept_http !== false && portNum > 0;
+        const addrText = canDirectHttp ? `${escapeHtml(d.host)}:${portNum}` : `${escapeHtml(d.host)} · Phone`;
         return `
-        <div class="wallet-card">
+        <div class="wallet-card nearby-device-card" data-peer-idx="${idx}">
           <div class="wallet-top">
             <span class="wallet-name">${escapeHtml(d.device_name || 'RupeeTrack')}</span>
             <span class="txn-badge">${escapeHtml(d.platform || 'Desktop')}${d.paired ? ' · Paired' : ''}</span>
           </div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; gap:8px;">
             <span style="font-size:12px; color:var(--text-dim);">${addrText}</span>
-            ${actionBtn}
+            <button type="button" class="btn btn-primary btn-sm btn-pair-nearby" data-peer-idx="${idx}">${d.paired ? 'Re-pair' : 'Pair'}</button>
           </div>
-          ${helperLine}
         </div>
       `;
       }).join('');
-      list.querySelectorAll('.btn-pair-open-qr').forEach((btn) => {
-        btn.addEventListener('click', () => document.getElementById('btn-pair-new')?.click());
+
+      const triggerPairForIdx = async (idx) => {
+        const peer = discoveredPeers[idx];
+        if (!peer) return;
+        try {
+          await startMutualPairing(peer);
+        } catch (err) {
+          stopOutgoingPolling();
+          closeModal('modal-outgoing-pair');
+          showToast('!', err.message || 'Could not send pairing request');
+        }
+      };
+
+      list.querySelectorAll('.nearby-device-card').forEach((card) => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.btn-pair-nearby')) return;
+          triggerPairForIdx(Number(card.dataset.peerIdx));
+        });
       });
       list.querySelectorAll('.btn-pair-nearby').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          btn.disabled = true;
-          btn.textContent = 'Pairing...';
-          try {
-            const res = await api.pairWithNearbyHost(btn.dataset.host, Number(btn.dataset.port) || 18473);
-            if (res.device?.device_id) {
-              await api.syncPeer(res.device.device_id).catch(() => {});
-            }
-            panel.style.display = 'none';
-            showToast('✓', `Paired with ${res.device?.device_name || btn.dataset.host}`);
-            await loadAllData();
-            loadDevicesAndSyncView();
-          } catch (err) {
-            showToast('!', err.message || 'Pairing failed');
-            btn.disabled = false;
-            btn.textContent = 'Pair';
-          }
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          triggerPairForIdx(Number(btn.dataset.peerIdx));
         });
       });
     };
@@ -2886,7 +3044,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const found = await api.discoverNearby(renderNearby);
       if (status) status.textContent = found.length > 0 ? `Found ${found.length}` : 'Done';
       if (!found || found.length === 0) {
-        list.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No nearby devices found on this Wi-Fi. Make sure the app is open on your other device, or use Scan QR.</span>';
+        list.innerHTML = '<span style="color:var(--text-dim); font-size:13px;">No nearby devices found on this Wi-Fi. Make sure RupeeTrack is open on both devices on the same Wi-Fi network, or use Advanced → Connect by IP.</span>';
       } else {
         renderNearby(found);
       }

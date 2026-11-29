@@ -57,6 +57,7 @@ public class MainActivity extends BridgeActivity {
     private PermissionRequest pendingWebPermission;
     private volatile boolean udpResponderRunning = false;
     private DatagramSocket udpResponderSocket = null;
+    private final Set<String> seenPairSessions = java.util.Collections.synchronizedSet(new HashSet<>());
     private volatile String localDeviceId = "android-phone";
     private volatile String localDeviceName = Build.MODEL != null ? Build.MODEL : "Android-Phone";
     private volatile String localFingerprint = "ANDROID";
@@ -155,9 +156,18 @@ public class MainActivity extends BridgeActivity {
                         if (!DISCOVERY_SERVICE.equals(msg.optString("service"))) continue;
                         String senderId = msg.optString("device_id", "");
                         if (senderId.isEmpty() || senderId.equals(localDeviceId)) continue;
-                        if ("discover".equals(msg.optString("type"))) {
+                        String msgType = msg.optString("type", "");
+                        if ("discover".equals(msgType)) {
                             byte[] reply = buildDiscoveryPacket("announce");
                             sock.send(new DatagramPacket(reply, reply.length, pkt.getAddress(), pkt.getPort()));
+                        } else if ("pair_request".equals(msgType)) {
+                            String sid = msg.optString("session_id", "");
+                            if (!sid.isEmpty() && seenPairSessions.add(sid)) {
+                                if (!msg.has("host") || msg.optString("host", "").isEmpty()) {
+                                    msg.put("host", pkt.getAddress().getHostAddress());
+                                }
+                                emitIncomingPairRequest(msg);
+                            }
                         }
                     } catch (SocketTimeoutException ignored) {
                         if (System.currentTimeMillis() - lastAnnounce >= 15000) {
@@ -222,6 +232,15 @@ public class MainActivity extends BridgeActivity {
         final String quoted = JSONObject.quote(peers.toString());
         runOnUiThread(() -> bridge.getWebView().evaluateJavascript(
             "if (window.__onNearbyScanDone) window.__onNearbyScanDone(JSON.parse(" + quoted + "));",
+            null
+        ));
+    }
+
+    private void emitIncomingPairRequest(final JSONObject req) {
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        final String quoted = JSONObject.quote(req.toString());
+        runOnUiThread(() -> bridge.getWebView().evaluateJavascript(
+            "if (window.__onIncomingPairRequest) window.__onIncomingPairRequest(JSON.parse(" + quoted + "));",
             null
         ));
     }

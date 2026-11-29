@@ -438,17 +438,17 @@
             <div class="panel-header">
               <div class="panel-title">This Device</div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button class="btn btn-primary btn-sm" id="btn-find-nearby">Find Nearby</button>
-                <button class="btn btn-secondary btn-sm" id="btn-join-qr">Scan QR</button>
-                <button class="btn btn-secondary btn-sm" id="btn-pair-new">Show QR</button>
+                <button class="btn btn-primary btn-sm" id="btn-find-nearby">Find Nearby Devices</button>
               </div>
             </div>
             <div id="current-device-card" class="wallet-card"></div>
             <details style="margin-top:10px; font-size:12px; color:var(--text-dim);">
-              <summary style="cursor:pointer; user-select:none;">Advanced: Connect by IP</summary>
+              <summary style="cursor:pointer; user-select:none;">Advanced: Connect by IP or QR Code</summary>
               <div style="margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <input type="text" id="apk-server-url-input" class="input-field" placeholder="192.168.1.70 or http://192.168.1.70:18473" style="flex:1; min-width:180px;" />
                 <button class="btn btn-secondary btn-sm" id="btn-save-server-url">Pair by IP</button>
+                <button class="btn btn-secondary btn-sm" id="btn-join-qr">Scan QR</button>
+                <button class="btn btn-secondary btn-sm" id="btn-pair-new">Show QR</button>
               </div>
             </details>
           </div>
@@ -506,7 +506,7 @@
               <span class="settings-chevron">&rsaquo;</span>
             </button>
             <button type="button" class="settings-row" id="btn-check-updates">
-              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.3 — Tap to check &amp; auto-install</span></div>
+              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.4 — Tap to check &amp; auto-install</span></div>
               <span class="settings-chevron">&rsaquo;</span>
             </button>
           </div>
@@ -1240,7 +1240,7 @@
         <div class="update-version-grid">
           <div class="update-version-card">
             <span class="update-version-lbl">Current Version</span>
-            <strong class="tabular" id="upd-current-ver">v1.2.3</strong>
+            <strong class="tabular" id="upd-current-ver">v1.2.4</strong>
           </div>
           <div class="update-version-card">
             <span class="update-version-lbl">Latest Release</span>
@@ -1257,6 +1257,48 @@
         <button type="button" class="btn btn-secondary" id="btn-upd-recheck">Check Again</button>
         <button type="button" class="btn btn-primary" id="btn-upd-install-now" style="display:none;">Install Update</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: INCOMING PAIRING REQUEST NOTIFICATION (MUTUAL ECDH APPROVAL) -->
+  <div class="modal-overlay" id="modal-incoming-pair">
+    <div class="modal-box" style="max-width:420px; text-align:center;">
+      <div class="modal-title">
+        <span>Incoming Pairing Request</span>
+        <button type="button" class="modal-close" data-close="modal-incoming-pair">&times;</button>
+      </div>
+      <div class="form-stack" style="align-items:center; text-align:center;">
+        <div class="pair-device-pill" id="incoming-pair-device">Nearby Device</div>
+        <div style="font-size:13px; color:var(--text-muted);" id="incoming-pair-subtitle">Wants to pair and exchange encrypted sync keys with this device.</div>
+        <div class="pair-code-box">
+          <span class="pair-code-label">Verification Code (ECDH P-256)</span>
+          <strong class="pair-code-value tabular" id="incoming-pair-code">000 000</strong>
+        </div>
+        <div style="font-size:11.5px; color:var(--text-dim);">Confirm this 6-digit code matches the other device before accepting.</div>
+      </div>
+      <div class="form-row" style="margin-top:14px;">
+        <button type="button" class="btn btn-secondary" id="btn-incoming-pair-decline">Decline</button>
+        <button type="button" class="btn btn-primary" id="btn-incoming-pair-accept">Accept &amp; Pair</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: OUTGOING PAIRING WAITING FOR APPROVAL -->
+  <div class="modal-overlay" id="modal-outgoing-pair">
+    <div class="modal-box" style="max-width:420px; text-align:center;">
+      <div class="modal-title">
+        <span>Pairing Device</span>
+        <button type="button" class="modal-close" data-close="modal-outgoing-pair">&times;</button>
+      </div>
+      <div class="form-stack" style="align-items:center; text-align:center;">
+        <div class="pair-device-pill" id="outgoing-pair-device">Connecting…</div>
+        <div class="pair-code-box">
+          <span class="pair-code-label">Verification Code (ECDH P-256)</span>
+          <strong class="pair-code-value tabular" id="outgoing-pair-code">--- ---</strong>
+        </div>
+        <div class="pair-waiting-status" id="outgoing-pair-status">Waiting for the other device to tap Accept…</div>
+      </div>
+      <button type="button" class="btn btn-secondary btn-block" id="btn-outgoing-pair-cancel" style="margin-top:12px;">Cancel</button>
     </div>
   </div>
 

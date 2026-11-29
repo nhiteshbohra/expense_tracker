@@ -435,6 +435,31 @@ export const api = {
           body: JSON.stringify({ host, port }),
           timeoutMs: 12000
         }),
+  initiatePairing: (peer) =>
+    isCapacitorStandalone()
+      ? localStore.initiatePairing(peer)
+      : rawFetch('/api/pairing/initiate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(peer),
+          timeoutMs: 12000
+        }),
+  pollOutgoingPairing: (sessionId) =>
+    isCapacitorStandalone()
+      ? localStore.pollOutgoingPairing(sessionId)
+      : rawFetch(`/api/pairing/outgoing/${encodeURIComponent(sessionId)}/poll`, { timeoutMs: 8000 }),
+  listPendingPairingRequests: () =>
+    isCapacitorStandalone()
+      ? Promise.resolve([])
+      : rawFetch('/api/pairing/pending'),
+  acceptIncomingPairing: (req) =>
+    isCapacitorStandalone()
+      ? localStore.acceptIncomingPairing(req)
+      : rawFetch(`/api/pairing/${encodeURIComponent(req.session_id)}/approve`, { method: 'POST' }),
+  declineIncomingPairing: (req) =>
+    isCapacitorStandalone()
+      ? localStore.declineIncomingPairing(req)
+      : rawFetch(`/api/pairing/${encodeURIComponent(req.session_id)}/reject`, { method: 'POST' }),
   joinRemotePairing: (qr_payload, my_host, my_port) =>
     isCapacitorStandalone()
       ? localStore.joinRemotePairing(qr_payload)

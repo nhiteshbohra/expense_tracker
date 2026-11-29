@@ -1,6 +1,6 @@
 [package]
 name = "rupeetrack"
-version = "1.2.3"
+version = "1.2.4"
 description = "RupeeTrack Personal Finance & Expense Tracker"
 authors = ["nhiteshbohra"]
 edition = "2021"

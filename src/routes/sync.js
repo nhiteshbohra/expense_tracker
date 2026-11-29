@@ -19,8 +19,13 @@ function createSyncRoutes({ db, sseService }) {
   router.post('/devices/:id/resume', ctrl.resumeDevice);
   router.delete('/devices/:id', ctrl.deleteDevice);
 
-  // QR & Nearby Pairing
+  // Mutual-Approval & QR Pairing
   router.post('/pairing/create', ctrl.createPairing);
+  router.post('/pairing/request', ctrl.receivePairingRequest);
+  router.get('/pairing/pending', ctrl.listPendingPairingRequests);
+  router.get('/pairing/request/:sessionId/status', ctrl.getPairingRequestStatus);
+  router.post('/pairing/initiate', ctrl.initiatePairing);
+  router.get('/pairing/outgoing/:sessionId/poll', ctrl.pollOutgoingPairing);
   router.post('/pairing/join', ctrl.joinPairing);
   router.post('/pairing/join-remote', ctrl.joinRemotePairing);
   router.post('/pairing/pair-nearby', ctrl.pairNearby);

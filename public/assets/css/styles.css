@@ -1538,6 +1538,57 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   background: rgba(225, 29, 72, 0.08);
 }
 
+/* Mutual-Approval Pairing Notification & Nearby Cards */
+.pair-device-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 14px;
+}
+.pair-code-box {
+  width: 100%;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.pair-code-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+}
+.pair-code-value {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+.pair-waiting-status {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.nearby-device-card {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.nearby-device-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-subtle);
+}
+
 #print-statement-root { display: none; }
 @media print {
   body > *:not(#print-statement-root) { display: none !important; }
