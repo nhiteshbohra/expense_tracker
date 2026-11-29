@@ -5,6 +5,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-11-29
+### Changed & Fixed
+- **Professional Calendar Redesign (`#view-calendar`)**:
+  - Replaced the flat borderless calendar with a structured `.cal-board` grid featuring hairline 1px cell dividers, uppercase weekday header bar, subtle weekend shading, and complete leading/trailing dimmed prev/next-month days (clickable to jump months).
+  - Upgraded day cells with circular **Today** badge, transaction count chips, and soft-tinted right-aligned tabular currency pills (`+₹12,500`, `-₹64,016` via `formatCompactCurrency`) instead of raw unformatted numbers.
+  - Added a **Today** quick-jump button, active-days counter badge, dynamic color-coded **Net Cashflow**, auto-selection of Today or the latest active day in the month, and a **`+ Add Entry`** button in the selected-day panel that pre-fills `#modal-txn` with that exact date.
+- **Global Negative Currency Formatting (`formatINR`)**: Fixed negative amounts rendering as `₹-64,756.00` so they now render properly as `-₹64,756.00` across Calendar, Ledger, Wallets, and Overview.
+
 ## [1.2.2] - 2026-11-29
 ### Fixed
 - **Nearby Device Discovery & 1-Click LAN Pairing (Desktop ↔ Desktop & Android ↔ Desktop)**:

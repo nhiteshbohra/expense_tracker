@@ -1,6 +1,6 @@
 'use strict';
 
-import { state, escapeHtml, formatINR, formatDate, showToast, renderIconBadge, renderIconGrid, CURRENCY_META, getCurrencySymbol } from './state.js';
+import { state, escapeHtml, formatINR, formatCompactCurrency, formatDate, showToast, renderIconBadge, renderIconGrid, CURRENCY_META, getCurrencySymbol } from './state.js';
 import { api, flushOfflineQueue, getPendingSyncCount, saveSnapshotCache, loadSnapshotCache, resetRemoteCircuitBreaker } from './api.js';
 import { handleCalcPress } from './calculator.js';
 import { renderCharts } from './charts.js';
@@ -720,6 +720,50 @@ function renderTransactions() {
   }
 }
 
+function renderCalendarDayPanel(byDay) {
+  const dayPanel = document.getElementById('calendar-day-panel');
+  const dayTitle = document.getElementById('calendar-day-title');
+  const dayMeta = document.getElementById('calendar-day-meta');
+  const dayList = document.getElementById('calendar-day-txns');
+  if (!dayPanel || !dayTitle || !dayList || !state.calSelectedDay) return;
+
+  const dayInfo = byDay.get(state.calSelectedDay) || { inc: 0, exp: 0, items: [] };
+  const dateObj = new Date(`${state.calSelectedDay}T00:00:00`);
+  const formattedDay = dateObj.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+
+  dayPanel.style.display = 'block';
+  dayTitle.textContent = formattedDay;
+  if (dayMeta) {
+    const count = dayInfo.items.length;
+    if (count === 0) {
+      dayMeta.textContent = 'No transactions logged';
+    } else {
+      const parts = [];
+      if (dayInfo.inc > 0) parts.push(`Income +${formatINR(dayInfo.inc)}`);
+      if (dayInfo.exp > 0) parts.push(`Expense -${formatINR(dayInfo.exp)}`);
+      parts.push(`${count} ${count === 1 ? 'entry' : 'entries'}`);
+      dayMeta.textContent = parts.join(' · ');
+    }
+  }
+
+  if (dayInfo.items.length === 0) {
+    dayList.innerHTML = `
+      <div class="cal-empty-day">
+        <div style="font-weight:700; color:var(--text-muted);">No transactions on ${escapeHtml(formattedDay)}</div>
+        <div style="font-size:12.5px;">Click "+ Add Entry" above to record an expense or income for this date.</div>
+      </div>
+    `;
+  } else {
+    dayList.innerHTML = renderTransactionList(dayInfo.items, false);
+    bindTxnRowActions(dayList);
+  }
+}
+
 function renderCalendar() {
   const grid = document.getElementById('calendar-grid');
   if (!grid) return;
@@ -731,18 +775,25 @@ function renderCalendar() {
   const y = state.calYear;
   const m = state.calMonth;
   const labelEl = document.getElementById('cal-month-label');
-  if (labelEl) labelEl.textContent = new Date(y, m, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+  if (labelEl) {
+    labelEl.textContent = new Date(y, m, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  }
 
   const monthPrefix = `${y}-${String(m + 1).padStart(2, '0')}`;
   const monthTxns = (state.transactions || []).filter((t) => String(t.date || '').startsWith(monthPrefix));
   const mInc = monthTxns.filter((t) => t.type === 'Income').reduce((s, t) => s + Number(t.amount || 0), 0);
   const mExp = monthTxns.filter((t) => t.type === 'Expense').reduce((s, t) => s + Number(t.amount || 0), 0);
+  const mNet = mInc - mExp;
   const cInc = document.getElementById('cal-income');
   const cExp = document.getElementById('cal-expense');
   const cTot = document.getElementById('cal-total');
   if (cInc) cInc.textContent = formatINR(mInc);
   if (cExp) cExp.textContent = formatINR(mExp);
-  if (cTot) cTot.textContent = formatINR(mInc - mExp);
+  if (cTot) {
+    cTot.textContent = formatINR(mNet);
+    cTot.classList.toggle('income', mNet > 0);
+    cTot.classList.toggle('expense', mNet < 0);
+  }
 
   const byDay = new Map();
   monthTxns.forEach((t) => {
@@ -754,46 +805,104 @@ function renderCalendar() {
     entry.items.push(t);
   });
 
+  const activeBadge = document.getElementById('cal-active-days');
+  if (activeBadge) {
+    activeBadge.textContent = `${byDay.size} active ${byDay.size === 1 ? 'day' : 'days'}`;
+  }
+
   const firstDay = new Date(y, m, 1).getDay();
   const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const prevMonthLastDate = new Date(y, m, 0).getDate();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-  const cells = [];
-  for (let i = 0; i < firstDay; i += 1) {
-    cells.push('<div class="cal-cell other-month"></div>');
+  // Ensure a sensible selected day in the active month
+  if (!state.calSelectedDay || !state.calSelectedDay.startsWith(monthPrefix)) {
+    if (todayStr.startsWith(monthPrefix)) {
+      state.calSelectedDay = todayStr;
+    } else if (byDay.size > 0) {
+      state.calSelectedDay = Array.from(byDay.keys()).sort().pop();
+    } else {
+      state.calSelectedDay = `${monthPrefix}-01`;
+    }
   }
+
+  const compactThreshold = window.innerWidth <= 640 ? 10000 : 100000;
+  const cells = [];
+
+  // Leading previous-month days to complete row 1
+  for (let i = firstDay - 1; i >= 0; i -= 1) {
+    const prevDay = prevMonthLastDate - i;
+    const prevDate = new Date(y, m - 1, prevDay);
+    const prevStr = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}-${String(prevDay).padStart(2, '0')}`;
+    cells.push(`
+      <button type="button" class="cal-cell other-month" data-jump-month="-1" data-jump-day="${prevStr}">
+        <div class="cal-cell-top"><span class="cal-day-num">${prevDay}</span></div>
+      </button>
+    `);
+  }
+
+  // Current month days
   for (let d = 1; d <= daysInMonth; d += 1) {
     const dStr = `${monthPrefix}-${String(d).padStart(2, '0')}`;
+    const dow = (firstDay + d - 1) % 7;
     const info = byDay.get(dStr);
-    const cls = ['cal-cell', dStr === todayStr ? 'today' : '', state.calSelectedDay === dStr ? 'selected' : ''].filter(Boolean).join(' ');
+    const hasActivity = Boolean(info && info.items.length > 0);
+    const cls = [
+      'cal-cell',
+      dow === 0 ? 'sun-col weekend' : (dow === 6 ? 'weekend' : ''),
+      hasActivity ? 'has-activity' : '',
+      dStr === todayStr ? 'today' : '',
+      state.calSelectedDay === dStr ? 'selected' : ''
+    ].filter(Boolean).join(' ');
+
     cells.push(`
       <button type="button" class="${cls}" data-day="${dStr}">
-        <span class="cal-day-num">${d}</span>
-        <div>
-          ${info && info.inc > 0 ? `<div class="cal-day-inc">+${Math.round(info.inc)}</div>` : ''}
-          ${info && info.exp > 0 ? `<div class="cal-day-exp">-${Math.round(info.exp)}</div>` : ''}
+        <div class="cal-cell-top">
+          <span class="cal-day-num">${d}</span>
+          ${hasActivity ? `<span class="cal-day-count" title="${info.items.length} transaction(s)">${info.items.length}</span>` : ''}
+        </div>
+        <div class="cal-cell-amounts">
+          ${info && info.inc > 0 ? `<span class="cal-day-inc">+${formatCompactCurrency(info.inc, compactThreshold)}</span>` : ''}
+          ${info && info.exp > 0 ? `<span class="cal-day-exp">-${formatCompactCurrency(info.exp, compactThreshold)}</span>` : ''}
         </div>
       </button>
     `);
   }
+
+  // Trailing next-month days to complete final 7-column row
+  const remainder = (firstDay + daysInMonth) % 7;
+  const trailingCount = remainder === 0 ? 0 : 7 - remainder;
+  for (let d = 1; d <= trailingCount; d += 1) {
+    const nextDate = new Date(y, m + 1, d);
+    const nextStr = `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    cells.push(`
+      <button type="button" class="cal-cell other-month" data-jump-month="1" data-jump-day="${nextStr}">
+        <div class="cal-cell-top"><span class="cal-day-num">${d}</span></div>
+      </button>
+    `);
+  }
+
   grid.innerHTML = cells.join('');
 
   grid.querySelectorAll('.cal-cell[data-day]').forEach((cell) => {
     cell.addEventListener('click', () => {
       state.calSelectedDay = cell.dataset.day;
       renderCalendar();
-      const dayPanel = document.getElementById('calendar-day-panel');
-      const dayTitle = document.getElementById('calendar-day-title');
-      const dayList = document.getElementById('calendar-day-txns');
-      const dayInfo = byDay.get(state.calSelectedDay);
-      if (dayPanel && dayList && dayTitle) {
-        dayPanel.style.display = 'block';
-        dayTitle.textContent = new Date(`${state.calSelectedDay}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
-        dayList.innerHTML = renderTransactionList(dayInfo ? dayInfo.items : [], false);
-        bindTxnRowActions(dayList);
-      }
     });
   });
+
+  grid.querySelectorAll('.cal-cell[data-jump-month]').forEach((cell) => {
+    cell.addEventListener('click', () => {
+      const delta = Number(cell.dataset.jumpMonth);
+      state.calSelectedDay = cell.dataset.jumpDay;
+      state.calMonth += delta;
+      if (state.calMonth < 0) { state.calMonth = 11; state.calYear -= 1; }
+      if (state.calMonth > 11) { state.calMonth = 0; state.calYear += 1; }
+      renderCalendar();
+    });
+  });
+
+  renderCalendarDayPanel(byDay);
 }
 
 function renderWeeklyStats() {
@@ -1531,6 +1640,16 @@ window.addEventListener('DOMContentLoaded', () => {
   };
   document.getElementById('cal-month-prev')?.addEventListener('click', () => shiftCalMonth(-1));
   document.getElementById('cal-month-next')?.addEventListener('click', () => shiftCalMonth(1));
+  document.getElementById('cal-today-btn')?.addEventListener('click', () => {
+    const now = new Date();
+    state.calYear = now.getFullYear();
+    state.calMonth = now.getMonth();
+    state.calSelectedDay = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    renderCalendar();
+  });
+  document.getElementById('btn-cal-add-day')?.addEventListener('click', () => {
+    openTxnModal('Expense', null, state.calSelectedDay || null);
+  });
 
   document.getElementById('btn-toggle-hide-balance')?.addEventListener('click', () => {
     state.hideBalances = !state.hideBalances;
@@ -2081,7 +2200,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let updateInProgress = false;
   let lastUpdateInfo = null;
-  const APP_FALLBACK_VERSION = '1.2.2';
+  const APP_FALLBACK_VERSION = '1.2.3';
 
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');

@@ -93,10 +93,27 @@ export function escapeHtml(str) {
 
 export function formatINR(amount) {
   const meta = CURRENCY_META[state.currency] || CURRENCY_META.INR;
-  return meta.symbol + Number(amount || 0).toLocaleString(meta.locale, {
+  const num = Number(amount || 0);
+  const sign = num < 0 ? '-' : '';
+  return sign + meta.symbol + Math.abs(num).toLocaleString(meta.locale, {
     minimumFractionDigits: state.currency === 'JPY' ? 0 : 2,
     maximumFractionDigits: state.currency === 'JPY' ? 0 : 2
   });
+}
+
+export function formatCompactCurrency(amount, compactThreshold = 100000) {
+  const meta = CURRENCY_META[state.currency] || CURRENCY_META.INR;
+  const num = Math.abs(Number(amount || 0));
+  if (num >= 10000000 && state.currency === 'INR') {
+    return `${meta.symbol}${(num / 10000000).toFixed(1).replace(/\.0$/, '')}Cr`;
+  }
+  if (num >= compactThreshold && state.currency === 'INR') {
+    return `${meta.symbol}${(num / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+  }
+  if (num >= compactThreshold) {
+    return `${meta.symbol}${(num / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  }
+  return meta.symbol + Math.round(num).toLocaleString(meta.locale);
 }
 
 export function formatDate(isoStr) {

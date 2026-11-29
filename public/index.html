@@ -282,34 +282,44 @@
 
         <!-- VIEW 2B: CALENDAR -->
         <section id="view-calendar" class="view-panel" style="display:none;">
-          <div class="month-nav-bar">
-            <button type="button" class="month-nav-btn" id="cal-month-prev" aria-label="Previous month">&lsaquo;</button>
-            <span class="month-nav-label" id="cal-month-label">Nov 2026</span>
-            <button type="button" class="month-nav-btn" id="cal-month-next" aria-label="Next month">&rsaquo;</button>
+          <div class="cal-toolbar">
+            <div class="cal-toolbar-nav">
+              <button type="button" class="month-nav-btn" id="cal-month-prev" aria-label="Previous month">&lsaquo;</button>
+              <span class="month-nav-label" id="cal-month-label">November 2026</span>
+              <button type="button" class="month-nav-btn" id="cal-month-next" aria-label="Next month">&rsaquo;</button>
+            </div>
+            <div class="cal-toolbar-actions">
+              <span class="cal-active-badge" id="cal-active-days">0 active days</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="cal-today-btn">Today</button>
+            </div>
           </div>
           <div class="summary-strip">
             <div class="summary-strip-col">
               <span class="summary-strip-label">Income</span>
-              <span class="summary-strip-val income tabular" id="cal-income">₹0</span>
+              <span class="summary-strip-val income tabular" id="cal-income">₹0.00</span>
             </div>
             <div class="summary-strip-col">
               <span class="summary-strip-label">Expense</span>
-              <span class="summary-strip-val expense tabular" id="cal-expense">₹0</span>
+              <span class="summary-strip-val expense tabular" id="cal-expense">₹0.00</span>
             </div>
             <div class="summary-strip-col">
-              <span class="summary-strip-label">Total</span>
-              <span class="summary-strip-val tabular" id="cal-total">₹0</span>
+              <span class="summary-strip-label">Net Cashflow</span>
+              <span class="summary-strip-val tabular" id="cal-total">₹0.00</span>
             </div>
           </div>
-          <div class="panel" style="padding:10px;">
+          <div class="cal-board">
             <div class="calendar-weekdays">
-              <span class="sun">Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+              <span class="sun">Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span class="sat">Sat</span>
             </div>
             <div class="calendar-grid" id="calendar-grid"></div>
           </div>
           <div class="panel" id="calendar-day-panel" style="display:none;">
-            <div class="panel-header">
-              <div class="panel-title" id="calendar-day-title">Selected Day</div>
+            <div class="panel-header cal-day-header-bar">
+              <div>
+                <div class="panel-title" id="calendar-day-title">Selected Day</div>
+                <div class="cal-day-panel-sub tabular" id="calendar-day-meta"></div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-cal-add-day">+ Add Entry</button>
             </div>
             <div class="txn-list" id="calendar-day-txns"></div>
           </div>
@@ -496,7 +506,7 @@
               <span class="settings-chevron">&rsaquo;</span>
             </button>
             <button type="button" class="settings-row" id="btn-check-updates">
-              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.2 — Tap to check &amp; auto-install</span></div>
+              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.2.3 — Tap to check &amp; auto-install</span></div>
               <span class="settings-chevron">&rsaquo;</span>
             </button>
           </div>
@@ -1230,7 +1240,7 @@
         <div class="update-version-grid">
           <div class="update-version-card">
             <span class="update-version-lbl">Current Version</span>
-            <strong class="tabular" id="upd-current-ver">v1.2.2</strong>
+            <strong class="tabular" id="upd-current-ver">v1.2.3</strong>
           </div>
           <div class="update-version-card">
             <span class="update-version-lbl">Latest Release</span>

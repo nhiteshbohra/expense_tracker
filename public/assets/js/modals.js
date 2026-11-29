@@ -209,7 +209,7 @@ export function applyParsedSmsToModal(rawText) {
   return true;
 }
 
-export function openTxnModal(type = 'Expense', existingTxn = null) {
+export function openTxnModal(type = 'Expense', existingTxn = null, defaultDate = null) {
   state.editingTxnId = existingTxn && existingTxn.id ? existingTxn.id : null;
   state.pendingDupSignature = null;
   const isEdit = Boolean(state.editingTxnId);
@@ -273,7 +273,13 @@ export function openTxnModal(type = 'Expense', existingTxn = null) {
     if (feeInput) feeInput.value = '';
     state.txnReceiptImage = null;
     const now = new Date();
-    dtInput.value = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    if (defaultDate && /^\d{4}-\d{2}-\d{2}$/.test(defaultDate)) {
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      dtInput.value = `${defaultDate}T${hh}:${mm}`;
+    } else {
+      dtInput.value = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    }
   }
   syncTxnWalletUI();
   openModal('modal-txn');
