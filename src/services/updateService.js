@@ -138,8 +138,12 @@ async function checkForUpdate({ fetchImpl = defaultFetch, platform = process.pla
     currentVersion: `v${CURRENT_VERSION}`,
     latestVersion,
     updateAvailable,
+    releaseName: rel.name || latestVersion,
+    releaseNotes: String(rel.body || '').slice(0, 600),
+    publishedAt: rel.published_at || null,
     releaseUrl: rel.html_url || `https://github.com/${REPO_SLUG}/releases/latest`,
     assetName: asset ? asset.name : null,
+    assetSize: asset ? asset.size : null,
     downloadUrl: asset ? asset.browser_download_url : null,
     platform
   };

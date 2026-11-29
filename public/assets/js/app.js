@@ -1519,24 +1519,14 @@ window.addEventListener('DOMContentLoaded', () => {
     const cats = (sum.byCategory || []).slice(0, 12);
     const txns = (state.transactions || []).slice(0, 100);
     const rangeLabel = (state.analyticsRange || 'all').toUpperCase();
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>RupeeTrack Financial Statement</title><style>
-      body{font-family:system-ui,-apple-system,sans-serif;color:#0f172a;margin:28px;font-size:13px;}
-      h1{margin:0 0 4px;font-size:22px;} .sub{color:#64748b;margin-bottom:20px;}
-      .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px;}
-      .card{border:1px solid #cbd5e1;border-radius:8px;padding:12px;} .lbl{font-size:11px;color:#64748b;text-transform:uppercase;}
-      .val{font-size:18px;font-weight:700;margin-top:4px;} .inc{color:#059669;} .exp{color:#e11d48;}
-      h2{font-size:15px;margin:20px 0 8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px;}
-      table{width:100%;border-collapse:collapse;font-size:12px;} th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #e2e8f0;}
-      th{background:#f8fafc;color:#475569;} .r{text-align:right;font-variant-numeric:tabular-nums;}
-      @media print{body{margin:12px;}}
-    </style></head><body>
+    const statementInner = `
       <h1>RupeeTrack — Financial Statement</h1>
-      <div class="sub">Generated ${escapeHtml(new Date().toLocaleString('en-IN'))} · Scope: ${escapeHtml(rangeLabel)}</div>
-      <div class="grid">
-        <div class="card"><div class="lbl">Net Balance</div><div class="val">${escapeHtml(formatINR(sum.netBalance || 0))}</div></div>
-        <div class="card"><div class="lbl">Total Income</div><div class="val inc">+${escapeHtml(formatINR(sum.totalIncome || 0))}</div></div>
-        <div class="card"><div class="lbl">Total Expense</div><div class="val exp">-${escapeHtml(formatINR(sum.totalExpense || 0))}</div></div>
-        <div class="card"><div class="lbl">Daily Burn / Savings</div><div class="val">${escapeHtml(formatINR(ins.dailyBurnRate || 0))}/d · ${ins.savingsRatePct ?? 0}%</div></div>
+      <div class="ps-sub">Generated ${escapeHtml(new Date().toLocaleString('en-IN'))} · Scope: ${escapeHtml(rangeLabel)}</div>
+      <div class="ps-grid">
+        <div class="ps-card"><div class="ps-lbl">Net Balance</div><div class="ps-val">${escapeHtml(formatINR(sum.netBalance || 0))}</div></div>
+        <div class="ps-card"><div class="ps-lbl">Total Income</div><div class="ps-val" style="color:#059669;">+${escapeHtml(formatINR(sum.totalIncome || 0))}</div></div>
+        <div class="ps-card"><div class="ps-lbl">Total Expense</div><div class="ps-val" style="color:#e11d48;">-${escapeHtml(formatINR(sum.totalExpense || 0))}</div></div>
+        <div class="ps-card"><div class="ps-lbl">Daily Burn / Savings</div><div class="ps-val">${escapeHtml(formatINR(ins.dailyBurnRate || 0))}/d · ${ins.savingsRatePct ?? 0}%</div></div>
       </div>
       <h2>Wallets &amp; Balances</h2>
       <table><thead><tr><th>Wallet</th><th class="r">Income</th><th class="r">Expense</th><th class="r">Current Balance</th></tr></thead><tbody>
@@ -1550,13 +1540,11 @@ window.addEventListener('DOMContentLoaded', () => {
       <table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Wallet</th><th>Description</th><th class="r">Amount</th></tr></thead><tbody>
         ${txns.map((t) => `<tr><td>${escapeHtml(String(t.date || '').slice(0, 10))}</td><td>${escapeHtml(t.type)}</td><td>${escapeHtml(t.category)}</td><td>${escapeHtml(t.wallet)}</td><td>${escapeHtml(t.memo || '')}</td><td class="r">${escapeHtml(formatINR(t.amount))}</td></tr>`).join('')}
       </tbody></table>
-      <script>window.onload = function(){ window.print(); };</script>
-    </body></html>`;
-    const win = window.open('', '_blank', 'width=920,height=740');
-    if (win) {
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
+    `;
+    const printRoot = document.getElementById('print-statement-root');
+    if (printRoot) {
+      printRoot.innerHTML = statementInner;
+      window.print();
     } else {
       window.print();
     }
@@ -1832,6 +1820,9 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   let updateInProgress = false;
+  let lastUpdateInfo = null;
+  const APP_FALLBACK_VERSION = '1.1.1';
+
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');
     const sideLbl = document.getElementById('sidebar-update-label');
@@ -1839,99 +1830,195 @@ window.addEventListener('DOMContentLoaded', () => {
     if (sideLbl) sideLbl.textContent = sidebarText || settingsText;
   }
 
+  function setUpdateModalState({ currentVer, latestVer, boxClass = '', title, detail, notes = '', installLabel = '' }) {
+    const curEl = document.getElementById('upd-current-ver');
+    const latEl = document.getElementById('upd-latest-ver');
+    const boxEl = document.getElementById('upd-status-box');
+    const titleEl = document.getElementById('upd-status-title');
+    const detailEl = document.getElementById('upd-status-detail');
+    const notesEl = document.getElementById('upd-notes-box');
+    const installBtn = document.getElementById('btn-upd-install-now');
+    if (curEl && currentVer) curEl.textContent = currentVer;
+    if (latEl && latestVer) latEl.textContent = latestVer;
+    if (boxEl) boxEl.className = `update-status-box${boxClass ? ` ${boxClass}` : ''}`;
+    if (titleEl && title) titleEl.textContent = title;
+    if (detailEl && detail !== undefined) detailEl.textContent = detail;
+    if (notesEl) {
+      if (notes) {
+        notesEl.style.display = 'block';
+        notesEl.textContent = notes;
+      } else {
+        notesEl.style.display = 'none';
+      }
+    }
+    if (installBtn) {
+      if (installLabel) {
+        installBtn.style.display = 'inline-flex';
+        installBtn.textContent = installLabel;
+      } else {
+        installBtn.style.display = 'none';
+      }
+    }
+  }
+
   function setUpdateButtonsDisabled(disabled) {
-    const btnSettings = document.getElementById('btn-check-updates');
-    const btnSidebar = document.getElementById('btn-sidebar-update');
-    if (btnSettings) btnSettings.disabled = disabled;
-    if (btnSidebar) btnSidebar.disabled = disabled;
+    ['btn-check-updates', 'btn-sidebar-update', 'btn-upd-recheck', 'btn-upd-install-now'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = disabled;
+    });
+  }
+
+  async function fetchUpdateInfo() {
+    if (isCapacitorNative()) {
+      const resp = await fetch('https://api.github.com/repos/nhiteshbohra/expense_tracker/releases/latest', { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`GitHub check failed (${resp.status})`);
+      const rel = await resp.json();
+      const apk = (rel.assets || []).find((a) => /\.apk$/i.test(a.name));
+      const latest = rel.tag_name || `v${APP_FALLBACK_VERSION}`;
+      const cur = APP_FALLBACK_VERSION;
+      const a = String(latest).replace(/^v/i, '').split('.').map(Number);
+      const b = cur.split('.').map(Number);
+      const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+      return {
+        currentVersion: `v${cur}`,
+        latestVersion: latest,
+        updateAvailable: newer,
+        releaseNotes: String(rel.body || '').slice(0, 600),
+        publishedAt: rel.published_at || null,
+        releaseUrl: rel.html_url,
+        assetName: apk?.name || null,
+        downloadUrl: apk?.browser_download_url || rel.html_url
+      };
+    }
+    const resp = await fetch('/api/app/update-check', { cache: 'no-store' });
+    if (!resp.ok) throw new Error(`Update check failed (${resp.status})`);
+    return resp.json();
+  }
+
+  async function executeInstall(info) {
+    if (!info || !info.downloadUrl) {
+      throw new Error(`No installer found for ${info?.latestVersion || 'this release'}`);
+    }
+    setUpdateStatus(`Downloading ${info.latestVersion}...`, `Updating ${info.latestVersion}...`);
+    setUpdateModalState({
+      currentVer: info.currentVersion,
+      latestVer: info.latestVersion,
+      boxClass: 'available',
+      title: `Downloading ${info.latestVersion}…`,
+      detail: `Fetching ${info.assetName || 'installer'} from GitHub Releases. Please keep RupeeTrack open.`,
+      notes: info.releaseNotes || ''
+    });
+
+    if (isCapacitorNative()) {
+      if (window.RupeeTrackUpdater && typeof window.RupeeTrackUpdater.installApk === 'function') {
+        window.RupeeTrackUpdater.installApk(info.downloadUrl);
+        return;
+      }
+      window.open(info.downloadUrl || info.releaseUrl, '_blank');
+      setUpdateStatus(`Opened download for ${info.latestVersion}`, 'Update App');
+      setUpdateModalState({
+        currentVer: info.currentVersion,
+        latestVer: info.latestVersion,
+        boxClass: 'available',
+        title: `Download opened for ${info.latestVersion}`,
+        detail: 'Tap the downloaded APK to install.'
+      });
+      updateInProgress = false;
+      return;
+    }
+
+    const applyResp = await fetch('/api/app/apply-update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ downloadUrl: info.downloadUrl, assetName: info.assetName })
+    });
+    const res = await applyResp.json();
+    if (!applyResp.ok) throw new Error(res.error?.message || res.error || 'Update failed');
+
+    if (res.status === 'installing_and_restarting' || res.status === 'restarting') {
+      setUpdateStatus(`Installing ${info.latestVersion} & restarting...`, 'Installing...');
+      setUpdateModalState({
+        currentVer: info.currentVersion,
+        latestVer: info.latestVersion,
+        boxClass: 'ok',
+        title: `Installing ${info.latestVersion} & restarting…`,
+        detail: 'Approve any system password prompt if shown. RupeeTrack will reopen automatically.'
+      });
+    } else {
+      setUpdateStatus(`Downloaded to ${res.path}`, 'Update Ready');
+      setUpdateModalState({
+        currentVer: info.currentVersion,
+        latestVer: info.latestVersion,
+        boxClass: 'ok',
+        title: `Downloaded ${info.latestVersion}`,
+        detail: `Saved to ${res.path}`
+      });
+      updateInProgress = false;
+    }
   }
 
   window.__onAndroidUpdateStatus = (status, message) => {
     if (status === 'downloading') {
       setUpdateStatus(message || 'Downloading update...', 'Downloading...');
+      setUpdateModalState({ boxClass: 'available', title: message || 'Downloading update…', detail: 'Downloading APK in background…' });
     } else if (status === 'installing') {
       updateInProgress = false;
       setUpdateButtonsDisabled(false);
       setUpdateStatus(message || 'Opening installer...', 'Installing...');
+      setUpdateModalState({ boxClass: 'ok', title: 'Opening Android Installer…', detail: 'Tap Update/Install in the Android prompt.' });
     } else if (status === 'error') {
       updateInProgress = false;
       setUpdateButtonsDisabled(false);
-      setUpdateStatus('Version 1.1.0 — Tap to retry', 'Update App');
+      setUpdateStatus(`Version ${APP_FALLBACK_VERSION} — Tap to retry`, 'Update App');
+      setUpdateModalState({ boxClass: 'error', title: 'Update Failed', detail: message || 'Update download failed' });
       showToast('!', message || 'Update download failed');
     }
   };
 
-  async function runAutoUpdate() {
+  async function runAutoUpdate({ forceInstall = false } = {}) {
     if (updateInProgress) return;
     updateInProgress = true;
     setUpdateButtonsDisabled(true);
+    openModal('modal-app-update');
 
     setUpdateStatus('Checking for updates...', 'Checking...');
+    setUpdateModalState({
+      currentVer: lastUpdateInfo?.currentVersion || `v${APP_FALLBACK_VERSION}`,
+      latestVer: 'Checking…',
+      title: 'Checking GitHub Releases…',
+      detail: 'Comparing your installed version against the latest release.'
+    });
+
     try {
-      let info;
-      if (isCapacitorNative()) {
-        const resp = await fetch('https://api.github.com/repos/nhiteshbohra/expense_tracker/releases/latest');
-        if (!resp.ok) throw new Error(`Check failed (${resp.status})`);
-        const rel = await resp.json();
-        const apk = (rel.assets || []).find((a) => /\.apk$/i.test(a.name));
-        const latest = rel.tag_name || 'v1.1.0';
-        const cur = '1.1.0';
-        const a = String(latest).replace(/^v/i, '').split('.').map(Number);
-        const b = cur.split('.').map(Number);
-        const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
-        info = {
-          currentVersion: `v${cur}`,
-          latestVersion: latest,
-          updateAvailable: newer,
-          releaseUrl: rel.html_url,
-          assetName: apk?.name || null,
-          downloadUrl: apk?.browser_download_url || rel.html_url
-        };
-      } else {
-        const resp = await fetch('/api/app/update-check');
-        if (!resp.ok) throw new Error(`Check failed (${resp.status})`);
-        info = await resp.json();
-      }
+      const info = await fetchUpdateInfo();
+      lastUpdateInfo = info;
 
-      if (!info.updateAvailable) {
+      if (!info.updateAvailable && !forceInstall) {
+        const pubText = info.publishedAt ? ` (released ${formatDate(info.publishedAt)})` : '';
         setUpdateStatus(`Up to date (${info.currentVersion})`, `Up to date (${info.currentVersion})`);
+        setUpdateModalState({
+          currentVer: info.currentVersion,
+          latestVer: info.latestVersion,
+          boxClass: 'ok',
+          title: `You're up to date (${info.currentVersion})`,
+          detail: `Your installed version matches the latest GitHub release ${info.latestVersion}${pubText}.`,
+          notes: info.releaseNotes || '',
+          installLabel: info.downloadUrl ? `Reinstall ${info.latestVersion}` : ''
+        });
         updateInProgress = false;
         return;
       }
 
-      if (!info.downloadUrl) {
-        throw new Error(`No installer found for ${info.latestVersion}`);
-      }
-
-      setUpdateStatus(`Downloading ${info.latestVersion}...`, `Updating ${info.latestVersion}...`);
-
-      if (isCapacitorNative()) {
-        if (window.RupeeTrackUpdater && typeof window.RupeeTrackUpdater.installApk === 'function') {
-          window.RupeeTrackUpdater.installApk(info.downloadUrl);
-          return;
-        }
-        window.open(info.downloadUrl || info.releaseUrl, '_blank');
-        setUpdateStatus(`Opened download for ${info.latestVersion}`, 'Update App');
-        updateInProgress = false;
-        return;
-      }
-
-      const applyResp = await fetch('/api/app/apply-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ downloadUrl: info.downloadUrl, assetName: info.assetName })
-      });
-      const res = await applyResp.json();
-      if (!applyResp.ok) throw new Error(res.error?.message || res.error || 'Update failed');
-
-      if (res.status === 'installing_and_restarting' || res.status === 'restarting') {
-        setUpdateStatus(`Installing ${info.latestVersion} & restarting...`, 'Installing...');
-      } else {
-        setUpdateStatus(`Downloaded to ${res.path}`, 'Update Ready');
-        updateInProgress = false;
-      }
+      await executeInstall(info);
     } catch (err) {
-      setUpdateStatus('Version 1.1.0 — Tap to check & auto-install', 'Update App');
+      setUpdateStatus(`Version ${APP_FALLBACK_VERSION} — Tap to retry`, 'Update App');
+      setUpdateModalState({
+        currentVer: lastUpdateInfo?.currentVersion || `v${APP_FALLBACK_VERSION}`,
+        latestVer: 'Unavailable',
+        boxClass: 'error',
+        title: 'Could not check for updates',
+        detail: err.message || 'Please verify your internet connection and try again.'
+      });
       showToast('!', err.message || 'Unable to update right now');
       updateInProgress = false;
     } finally {
@@ -1941,36 +2028,36 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  document.getElementById('btn-check-updates')?.addEventListener('click', runAutoUpdate);
-  document.getElementById('btn-sidebar-update')?.addEventListener('click', runAutoUpdate);
+  document.getElementById('btn-check-updates')?.addEventListener('click', () => runAutoUpdate());
+  document.getElementById('btn-sidebar-update')?.addEventListener('click', () => runAutoUpdate());
+  document.getElementById('btn-upd-recheck')?.addEventListener('click', () => runAutoUpdate());
+  document.getElementById('btn-upd-install-now')?.addEventListener('click', () => runAutoUpdate({ forceInstall: true }));
+
+  // Clean up any legacy Service Worker / WebKit CacheStorage from older versions
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then((regs) => {
+      regs.forEach((r) => r.unregister().catch(() => {}));
+    }).catch(() => {});
+  }
+  if (typeof caches !== 'undefined' && caches.keys) {
+    caches.keys().then((keys) => keys.forEach((k) => caches.delete(k).catch(() => {}))).catch(() => {});
+  }
 
   // Silent startup update check badge (like VS Code)
   setTimeout(async () => {
     try {
-      let info;
-      if (isCapacitorNative()) {
-        const resp = await fetch('https://api.github.com/repos/nhiteshbohra/expense_tracker/releases/latest');
-        if (!resp.ok) return;
-        const rel = await resp.json();
-        const latest = rel.tag_name || 'v1.1.0';
-        const cur = '1.1.0';
-        const a = String(latest).replace(/^v/i, '').split('.').map(Number);
-        const b = cur.split('.').map(Number);
-        const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
-        info = { updateAvailable: newer, latestVersion: latest };
-      } else {
-        const resp = await fetch('/api/app/update-check');
-        if (!resp.ok) return;
-        info = await resp.json();
-      }
+      const info = await fetchUpdateInfo();
+      lastUpdateInfo = info;
+      const sub = document.getElementById('settings-update-sub');
+      const sideLbl = document.getElementById('sidebar-update-label');
       if (info && info.updateAvailable) {
-        const sub = document.getElementById('settings-update-sub');
-        const sideLbl = document.getElementById('sidebar-update-label');
         if (sub) sub.innerHTML = `Update ${escapeHtml(info.latestVersion)} ready <span class="update-badge-dot"></span>`;
         if (sideLbl) sideLbl.innerHTML = `Update ${escapeHtml(info.latestVersion)} <span class="update-badge-dot"></span>`;
+      } else if (info && info.currentVersion) {
+        if (sub) sub.textContent = `Up to date (${info.currentVersion})`;
       }
     } catch (_) {}
-  }, 3000);
+  }, 2500);
 
   document.getElementById('btn-txn-add-preset')?.addEventListener('click', () => openTemplateModal());
   document.getElementById('btn-open-new-preset')?.addEventListener('click', () => openTemplateModal());

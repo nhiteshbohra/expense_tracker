@@ -479,7 +479,7 @@
               <span class="settings-chevron">&rsaquo;</span>
             </button>
             <button type="button" class="settings-row" id="btn-check-updates">
-              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.1.0 — Tap to check &amp; auto-install</span></div>
+              <div class="settings-row-text"><span class="settings-row-title">Update App</span><span class="settings-row-sub" id="settings-update-sub">Version 1.1.1 — Tap to check &amp; auto-install</span></div>
               <span class="settings-chevron">&rsaquo;</span>
             </button>
           </div>
@@ -1179,6 +1179,40 @@
       <button type="button" class="btn btn-primary btn-block" id="btn-save-backup-dir">Save Backup Folder</button>
     </div>
   </div>
+
+  <!-- MODAL: APP UPDATE CHECKER & AUTO-INSTALLER -->
+  <div class="modal-overlay" id="modal-app-update">
+    <div class="modal-box" style="max-width:440px;">
+      <div class="modal-title">
+        <span>Software Update</span>
+        <button type="button" class="modal-close" data-close="modal-app-update">&times;</button>
+      </div>
+      <div class="form-stack">
+        <div class="update-version-grid">
+          <div class="update-version-card">
+            <span class="update-version-lbl">Current Version</span>
+            <strong class="tabular" id="upd-current-ver">v1.1.1</strong>
+          </div>
+          <div class="update-version-card">
+            <span class="update-version-lbl">Latest Release</span>
+            <strong class="tabular" id="upd-latest-ver">Checking…</strong>
+          </div>
+        </div>
+        <div class="update-status-box" id="upd-status-box">
+          <div id="upd-status-title" style="font-weight:700; font-size:14px;">Checking GitHub Releases…</div>
+          <div id="upd-status-detail" style="font-size:12.5px; color:var(--text-dim); margin-top:4px;">Comparing your installed version against the latest release.</div>
+        </div>
+        <div id="upd-notes-box" style="display:none; font-size:12px; color:var(--text-muted); background:var(--surface-subtle); border:1px solid var(--border); border-radius:8px; padding:10px; max-height:130px; overflow:auto; white-space:pre-wrap;"></div>
+      </div>
+      <div class="form-row" style="margin-top:14px;">
+        <button type="button" class="btn btn-secondary" id="btn-upd-recheck">Check Again</button>
+        <button type="button" class="btn btn-primary" id="btn-upd-install-now" style="display:none;">Install Update</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRINTABLE STATEMENT CONTAINER (used by Export PDF Statement without popups) -->
+  <div id="print-statement-root" aria-hidden="true"></div>
 
   <div class="undo-snackbar" id="undo-snackbar">
     <span id="undo-snackbar-msg">Deleted transaction</span>

@@ -162,11 +162,13 @@ export function applyParsedSmsToModal(rawText) {
   syncTxnCategoryUI(parsed.category);
   syncTxnWalletUI();
   document.getElementById('sms-paste-panel')?.classList.remove('open');
+  showToast('✓', `Parsed ${formatINR(parsed.amount)} · ${parsed.category} (${parsed.wallet})`);
   return true;
 }
 
 export function openTxnModal(type = 'Expense', existingTxn = null) {
   state.editingTxnId = existingTxn ? existingTxn.id : null;
+  state.pendingDupSignature = null;
   document.getElementById('modal-txn-heading').textContent = existingTxn ? 'Edit Transaction' : 'Log Transaction';
   setTxnType(existingTxn ? existingTxn.type : type);
 
@@ -380,7 +382,6 @@ export function bindModalHandlers(onDataChanged) {
     document.getElementById(id)?.addEventListener('change', updateSplitPreview);
   });
 
-  let pendingDupSignature = null;
   document.getElementById('btn-save-txn').addEventListener('click', async () => {
     const amount = evaluateExpression(document.getElementById('calc-input').value);
     if (!amount || amount <= 0) {
@@ -449,12 +450,12 @@ export function bindModalHandlers(onDataChanged) {
         (type === 'Transfer' || t.category === category) &&
         new Date(t.date).getTime() >= tenMinsAgo
       );
-      if (recentDup && pendingDupSignature !== sig) {
-        pendingDupSignature = sig;
+      if (recentDup && state.pendingDupSignature !== sig) {
+        state.pendingDupSignature = sig;
         showToast('⚠️', 'Similar entry logged recently — press SAVE again to confirm');
         return;
       }
-      pendingDupSignature = null;
+      state.pendingDupSignature = null;
     }
 
     try {

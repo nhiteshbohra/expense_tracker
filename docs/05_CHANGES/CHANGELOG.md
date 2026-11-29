@@ -5,6 +5,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-11-29
+### Fixed
+- Added a visual **Software Update** modal (`#modal-app-update`) showing live Current vs. Latest GitHub Release comparison, release notes, automatic download/install progress when an update is available, clear "Up to date" status when already current, and a 1-click **Reinstall** / **Check Again** action.
+- Disabled stale HTTP static caching (`Cache-Control: no-store`) in `src/app.js` and auto-unregistered legacy Service Workers / WebKit `CacheStorage` on startup so updated desktop binaries always render the latest UI immediately.
+- Fixed **Export PDF Statement** in Tauri WebKitGTK by printing from a native `@media print` `#print-statement-root` container instead of blocked `window.open()` popups.
+- Added instant parsed confirmation feedback for **Paste SMS** and reset duplicate-detection state on every modal open.
+
 ## [1.1.0] - 2026-11-28
 ### Added
 - **Auto-Post Recurring Bills + Due Reminders**: Added `auto_post` on recurring schedules (`POST /api/recurring/process-due`, automatic startup + hourly runner), `GET /api/recurring/upcoming?days=3`, and an **Upcoming Bills (Next 3 Days)** banner with 1-tap `Log Now` on Overview.

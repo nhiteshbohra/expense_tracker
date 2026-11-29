@@ -1183,3 +1183,68 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.65; }
 }
+
+/* ── Software Update Modal & Native Print Statement ── */
+.update-version-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.update-version-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+.update-version-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.update-status-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+.update-status-box.ok {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.08);
+}
+.update-status-box.available {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.08);
+}
+.update-status-box.error {
+  border-color: rgba(225, 29, 72, 0.45);
+  background: rgba(225, 29, 72, 0.08);
+}
+
+#print-statement-root { display: none; }
+@media print {
+  body > *:not(#print-statement-root) { display: none !important; }
+  #print-statement-root {
+    display: block !important;
+    background: #ffffff;
+    color: #0f172a;
+    padding: 16px;
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 12.5px;
+  }
+  #print-statement-root h1 { margin: 0 0 4px; font-size: 20px; }
+  #print-statement-root .ps-sub { color: #64748b; margin-bottom: 16px; }
+  #print-statement-root .ps-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+  #print-statement-root .ps-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; }
+  #print-statement-root .ps-lbl { font-size: 10.5px; color: #64748b; text-transform: uppercase; }
+  #print-statement-root .ps-val { font-size: 16px; font-weight: 700; margin-top: 3px; }
+  #print-statement-root h2 { font-size: 14px; margin: 16px 0 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+  #print-statement-root table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  #print-statement-root th, #print-statement-root td { text-align: left; padding: 5px 7px; border-bottom: 1px solid #e2e8f0; }
+  #print-statement-root th { background: #f8fafc; color: #475569; }
+  #print-statement-root .r { text-align: right; font-variant-numeric: tabular-nums; }
+}
