@@ -1,6 +1,6 @@
 {
   "appId": "com.ktwapps.expensetracker.local",
-  "appName": "Money Manager",
+  "appName": "RupeeTrack",
   "webDir": "public",
   "server": {
     "androidScheme": "http"

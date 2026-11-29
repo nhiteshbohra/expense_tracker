@@ -5,22 +5,6 @@
  * Preserves 'Intership' to match CSV_2026_11_28_12_27_20.csv (260 rows) and 'Bank Account'.
  */
 
-const EXPENSE_CATS = [
-  'Food',
-  'Personal',
-  'Transportation',
-  'College',
-  'Intership',
-  'Rent',
-  'Bills',
-  'Miscellaneous'
-];
-
-const INCOME_CATS = ['Work', 'Return', 'Gift', 'Other'];
-
-const WALLETS = ['UPI', 'Cash', 'Bank Account', 'Card'];
-
-const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'SGD'];
 const DEFAULT_CURRENCY = 'INR';
 const DEFAULT_WALLET = 'UPI';
 const OVERALL_BUDGET_CATEGORY = 'Overall';
@@ -29,7 +13,6 @@ const VALID_TRANSACTION_TYPES = ['Expense', 'Income', 'Transfer'];
 const VALID_CATEGORY_TYPES = ['Expense', 'Income'];
 const VALID_RECURRING_FREQUENCIES = ['daily', 'weekly', 'monthly', 'yearly'];
 const VALID_DEBT_TYPES = ['Lent', 'Borrowed'];
-const VALID_DEBT_STATUSES = ['Pending', 'Partially Paid', 'Settled'];
 
 const CAT_COLORS = {
   Food: '#f59e0b',
@@ -104,10 +87,6 @@ const DEFAULT_BUDGETS = [
 ];
 
 module.exports = {
-  EXPENSE_CATS,
-  INCOME_CATS,
-  WALLETS,
-  CURRENCIES,
   DEFAULT_CURRENCY,
   DEFAULT_WALLET,
   OVERALL_BUDGET_CATEGORY,
@@ -115,7 +94,6 @@ module.exports = {
   VALID_CATEGORY_TYPES,
   VALID_RECURRING_FREQUENCIES,
   VALID_DEBT_TYPES,
-  VALID_DEBT_STATUSES,
   CAT_COLORS,
   DEFAULT_GOAL_IMAGE_URL,
   DEFAULT_WALLETS,

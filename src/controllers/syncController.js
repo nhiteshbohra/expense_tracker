@@ -140,7 +140,7 @@ function createSyncController({ db, sseService }) {
 
   const initiatePairing = asyncHandler(async (req, res) => {
     pruneOutgoing();
-    const { host, port, device_id, device_name, platform, can_accept_http } = req.body || {};
+    const { host, port, device_name, platform, can_accept_http } = req.body || {};
     const targetHost = String(host || '').trim();
     const targetPort = Number(port) || 0;
     const myHost = resolveLanIp();

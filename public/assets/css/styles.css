@@ -737,6 +737,7 @@ select.select-field.select-sm {
   .mobile-only-btn { display: inline-flex; }
   .desktop-only-btn { display: none; }
   .txn-item { flex-wrap: wrap; }
+  .undo-snackbar { bottom: calc(88px + env(safe-area-inset-bottom)); }
 
   .mobile-bottom-nav {
     position: fixed;
@@ -1287,17 +1288,6 @@ select.select-field.select-sm {
   flex: 1;
   min-width: 0;
 }
-.device-status-pill {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--surface-subtle);
-  color: var(--text-dim);
-}
-.device-status-pill.Paired { background: var(--income-bg); color: var(--income); }
-.device-status-pill.Paused { background: rgba(245, 158, 11, 0.14); color: var(--warning); }
-.device-status-pill.Revoked { background: var(--expense-bg); color: var(--expense); }
 .device-actions-drawer {
   display: none;
   gap: 8px;
@@ -1445,9 +1435,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-size: 12.5px;
   cursor: pointer;
   flex-shrink: 0;
-}
-@media (max-width: 960px) {
-  .undo-snackbar { bottom: calc(88px + env(safe-area-inset-bottom)); }
 }
 
 .update-badge-dot {

@@ -139,33 +139,61 @@ function restoreEncryptedBackup(db, encryptedContent, passphrase) {
 
     const insTxn = db.prepare(`
       INSERT INTO transactions (
-        id, uuid, date, type, category, amount, amount_paise, currency, memo,
+        id, uuid, date, type, category, amount, amount_paise, currency, memo, notes, fee, receipt_image,
         wallet, transfer_wallet, origin_device_id, last_modified_device_id,
         revision, updated_at, deleted_at, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const r of d.transactions || []) {
       const paise = r.amount_paise !== null && r.amount_paise !== undefined ? r.amount_paise : Math.round(Number(r.amount) * 100);
       insTxn.run(
-        r.id, r.uuid, r.date, r.type, r.category, paise / 100, paise, r.currency || 'INR', r.memo || '',
+        r.id, r.uuid, r.date, r.type, r.category, paise / 100, paise, r.currency || 'INR', r.memo || '', r.notes || '', Number(r.fee) || 0, r.receipt_image || null,
         r.wallet || 'UPI', r.transfer_wallet || null, r.origin_device_id || null, r.last_modified_device_id || null,
         r.revision || 1, r.updated_at || null, r.deleted_at || null, r.created_at || Math.floor(Date.now() / 1000)
       );
     }
 
-    const insWallet = db.prepare('INSERT INTO wallets (id, name, color, icon, initial_balance, initial_paise, exclude_from_total, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    const insWallet = db.prepare(`
+      INSERT INTO wallets (
+        id, name, color, icon, initial_balance, initial_paise, exclude_from_total, archived,
+        credit_limit, billing_day, due_day, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
     for (const w of d.wallets || []) {
-      insWallet.run(w.id, w.name, w.color, w.icon, w.initial_balance, w.initial_paise || Math.round(w.initial_balance * 100), w.exclude_from_total || 0, w.created_at);
+      insWallet.run(
+        w.id, w.name, w.color, w.icon, w.initial_balance,
+        w.initial_paise || Math.round(Number(w.initial_balance || 0) * 100),
+        w.exclude_from_total || 0, w.archived || 0,
+        Number(w.credit_limit || 0), w.billing_day || null, w.due_day || null, w.created_at
+      );
     }
 
-    const insCat = db.prepare('INSERT INTO categories (id, name, type, color, icon, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+    const insCat = db.prepare('INSERT INTO categories (id, name, type, color, icon, parent_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
     for (const c of d.categories || []) {
-      insCat.run(c.id, c.name, c.type, c.color, c.icon, c.created_at);
+      insCat.run(c.id, c.name, c.type, c.color, c.icon, c.parent_id || null, c.created_at);
     }
 
     const insBudget = db.prepare('INSERT INTO budgets (id, category, monthly_limit, limit_paise, created_at) VALUES (?, ?, ?, ?, ?)');
     for (const b of d.budgets || []) {
       insBudget.run(b.id, b.category, b.monthly_limit, b.limit_paise || Math.round(b.monthly_limit * 100), b.created_at);
+    }
+
+    const insRec = db.prepare(`
+      INSERT INTO recurring (
+        id, name, type, category, amount, amount_paise, wallet, memo, frequency,
+        next_run_date, last_run_date, active, auto_post, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const r of d.recurring || []) {
+      insRec.run(
+        r.id, r.name, r.type, r.category, r.amount,
+        r.amount_paise || Math.round(Number(r.amount || 0) * 100),
+        r.wallet || 'UPI', r.memo || '', r.frequency || 'monthly',
+        r.next_run_date, r.last_run_date || null,
+        r.active !== undefined ? r.active : 1,
+        r.auto_post ? 1 : 0,
+        r.created_at
+      );
     }
 
     const insDebt = db.prepare('INSERT INTO debts (id, person, type, amount, amount_paise, paid_amount, paid_paise, due_date, note, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
@@ -186,6 +214,11 @@ function restoreEncryptedBackup(db, encryptedContent, passphrase) {
     const insOp = db.prepare('INSERT INTO sync_operations (operation_id, entity_type, entity_id, operation_type, origin_device_id, origin_sequence, schema_version, base_revision, changed_fields, payload, created_at, checksum) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     for (const op of d.sync_operations || []) {
       insOp.run(op.operation_id, op.entity_type, op.entity_id, op.operation_type, op.origin_device_id, op.origin_sequence, op.schema_version, op.base_revision, op.changed_fields, op.payload, op.created_at, op.checksum);
+    }
+
+    const insTomb = db.prepare('INSERT INTO tombstones (entity_type, entity_id, deleted_at, origin_device_id, operation_id) VALUES (?, ?, ?, ?, ?)');
+    for (const tb of d.tombstones || []) {
+      insTomb.run(tb.entity_type, tb.entity_id, tb.deleted_at, tb.origin_device_id, tb.operation_id);
     }
 
     db.exec('COMMIT');

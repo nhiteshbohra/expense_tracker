@@ -19,7 +19,6 @@ node_modules/
 
 # Packaged binaries
 *.apk
-dist-desktop/
 src-tauri/target/
 src-tauri/resources/server.cjs
 src-tauri/resources/public/

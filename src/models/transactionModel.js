@@ -80,10 +80,6 @@ function createTransactionModel(db) {
     return db.prepare('SELECT * FROM transactions WHERE id = ? AND deleted_at IS NULL').get(id) || null;
   }
 
-  function findByUuid(uuid) {
-    return db.prepare('SELECT * FROM transactions WHERE uuid = ? AND deleted_at IS NULL').get(uuid) || null;
-  }
-
   function findAllRows(filters = {}) {
     const { whereSql, params } = buildWhere(filters);
     const sql = `SELECT * FROM transactions WHERE ${whereSql} ORDER BY date DESC, id DESC`;
@@ -368,7 +364,6 @@ function createTransactionModel(db) {
 
   return {
     findById,
-    findByUuid,
     findAll,
     findAllRows,
     create,

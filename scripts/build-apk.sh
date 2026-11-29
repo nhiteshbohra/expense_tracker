@@ -11,11 +11,6 @@ fi
 echo "1. Syncing web assets from public/ into Capacitor android/..."
 npx cap sync android
 
-if [[ -d "$HOME/Android/jdk-21" ]]; then
-  export JAVA_HOME="$HOME/Android/jdk-21"
-  export PATH="$JAVA_HOME/bin:$PATH"
-fi
-
 if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
   if [[ -d "$HOME/Android/Sdk" ]]; then
     export ANDROID_HOME="$HOME/Android/Sdk"
@@ -30,11 +25,6 @@ if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
     echo "  5. Re-run: npm run build:apk"
     exit 1
   fi
-fi
-
-if [[ -d "$HOME/Android/jdk-21" ]]; then
-  export JAVA_HOME="$HOME/Android/jdk-21"
-  export PATH="$JAVA_HOME/bin:$PATH"
 fi
 
 echo "2. Building Debug APK via Gradle..."

@@ -18,11 +18,13 @@ function createAnalyticsService(db) {
   function computeInsights({ wallets, excludedWallets, monthlyTrend, tag }) {
     const now = new Date();
     const { monthStart, nextMonthStart } = getMonthBounds(now);
+    const curEndInclusive = new Date(Date.parse(nextMonthStart) - 1).toISOString();
     const prevDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
     const { monthStart: prevStart, nextMonthStart: prevEnd } = getMonthBounds(prevDate);
+    const prevEndInclusive = new Date(Date.parse(prevEnd) - 1).toISOString();
 
-    const curTotals = transactionModel.getTotals({ from: monthStart, to: nextMonthStart, tag, excludedWallets });
-    const prevTotals = transactionModel.getTotals({ from: prevStart, to: prevEnd, tag, excludedWallets });
+    const curTotals = transactionModel.getTotals({ from: monthStart, to: curEndInclusive, tag, excludedWallets });
+    const prevTotals = transactionModel.getTotals({ from: prevStart, to: prevEndInclusive, tag, excludedWallets });
 
     const currentMonthExpense = curTotals.totalExpense;
     const previousMonthExpense = prevTotals.totalExpense;
@@ -41,8 +43,8 @@ function createAnalyticsService(db) {
       ? Math.round(((currentMonthIncome - currentMonthExpense) / currentMonthIncome) * 1000) / 10
       : null;
 
-    const curCats = transactionModel.getCategoryBreakdown({ from: monthStart, to: nextMonthStart, tag, excludedWallets });
-    const prevCats = transactionModel.getCategoryBreakdown({ from: prevStart, to: prevEnd, tag, excludedWallets });
+    const curCats = transactionModel.getCategoryBreakdown({ from: monthStart, to: curEndInclusive, tag, excludedWallets });
+    const prevCats = transactionModel.getCategoryBreakdown({ from: prevStart, to: prevEndInclusive, tag, excludedWallets });
     const prevMap = new Map(prevCats.map((c) => [c.category, Number(c.total || 0)]));
     const allCatNames = new Set([...curCats.map((c) => c.category), ...prevCats.map((c) => c.category)]);
     const topMovers = [];

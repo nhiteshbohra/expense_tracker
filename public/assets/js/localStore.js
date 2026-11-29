@@ -5,18 +5,10 @@ const STORE_KEY = 'mm_standalone_db_v1';
 function defaultDb() {
   return {
     nextId: 100,
-    device: {
-      device_id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `android-${Date.now()}`,
-      device_name: 'Android-Phone',
-      platform: 'Android',
-      fingerprint: 'LOCAL-ANDROID-APK',
-      next_sequence: 1,
-      created_at: new Date().toISOString()
-    },
     wallets: [
       { id: 1, name: 'UPI', color: '#059669', icon: 'smartphone', initial_balance: 0, exclude_from_total: 0 },
-      { id: 2, name: 'Cash', color: '#10b981', icon: 'cash', initial_balance: 0, exclude_from_total: 0 },
-      { id: 3, name: 'Bank Account', color: '#3b82f6', icon: 'building-columns', initial_balance: 0, exclude_from_total: 0 },
+      { id: 2, name: 'Cash', color: '#10b981', icon: 'banknote', initial_balance: 0, exclude_from_total: 0 },
+      { id: 3, name: 'Bank Account', color: '#3b82f6', icon: 'landmark', initial_balance: 0, exclude_from_total: 0 },
       { id: 4, name: 'Card', color: '#ec4899', icon: 'credit-card', initial_balance: 0, exclude_from_total: 0 }
     ],
     categories: [
@@ -182,6 +174,13 @@ function computeSummary(db, { from, to, tag } = {}) {
       return { ...r, days_until: daysUntil, overdue: daysUntil < 0 };
     });
 
+  const lentPending = (db.debts || [])
+    .filter((d) => d.type === 'Lent' && d.status !== 'Settled')
+    .reduce((s, d) => s + Math.max(0, Number(d.amount || 0) - Number(d.paid_amount || 0)), 0);
+  const borrowedPending = (db.debts || [])
+    .filter((d) => d.type === 'Borrowed' && d.status !== 'Settled')
+    .reduce((s, d) => s + Math.max(0, Number(d.amount || 0) - Number(d.paid_amount || 0)), 0);
+
   return {
     totalIncome: incP / 100,
     totalExpense: expP / 100,
@@ -190,7 +189,10 @@ function computeSummary(db, { from, to, tag } = {}) {
     wallets,
     monthlyTrend,
     budgets: db.budgets,
-    debts: { lentPending: 0, borrowedPending: 0 },
+    debts: {
+      lentPending: Math.round(lentPending * 100) / 100,
+      borrowedPending: Math.round(borrowedPending * 100) / 100
+    },
     goals: db.goals,
     insights: {
       currentMonthExpense: Math.round(curExp * 100) / 100,
@@ -236,7 +238,23 @@ export const localStore = {
       const q = params.search.toLowerCase();
       list = list.filter((t) => (t.memo || '').toLowerCase().includes(q) || (t.category || '').toLowerCase().includes(q));
     }
-    return { transactions: list, total: list.length, limit: null, offset: 0 };
+    if (params.from) {
+      const f = String(params.from).slice(0, 10);
+      list = list.filter((t) => String(t.date || '').slice(0, 10) >= f);
+    }
+    if (params.to) {
+      const to = String(params.to).slice(0, 10);
+      list = list.filter((t) => String(t.date || '').slice(0, 10) <= to);
+    }
+    const total = list.length;
+    const offset = Math.max(0, Number(params.offset) || 0);
+    const limit = Number(params.limit) > 0 ? Number(params.limit) : null;
+    if (limit !== null) {
+      list = list.slice(offset, offset + limit);
+    } else if (offset > 0) {
+      list = list.slice(offset);
+    }
+    return { transactions: list, total, limit, offset };
   },
   createTransaction: (payload) => {
     const db = load();
@@ -361,12 +379,6 @@ export const localStore = {
     }
     return { wallet: computeWallets(load()).find((item) => item.id === Number(id)), adjustment };
   },
-  deleteWallet: (id) => {
-    const db = load();
-    db.wallets = db.wallets.filter((w) => w.id !== Number(id));
-    save(db);
-    return { ok: true };
-  },
   getCategories: () => load().categories,
   createCategory: (payload) => {
     const db = load();
@@ -483,18 +495,6 @@ export const localStore = {
     return { ok: true };
   },
   getRecurring: () => load().recurring,
-  getUpcomingRecurring: (days = 3) => {
-    const db = load();
-    const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
-    const untilStr = new Date(now.getTime() + Number(days || 3) * 86400000).toISOString().slice(0, 10);
-    return (db.recurring || [])
-      .filter((r) => r.active && r.next_run_date && r.next_run_date <= untilStr)
-      .map((r) => {
-        const daysUntil = Math.round((new Date(`${r.next_run_date}T00:00:00Z`) - new Date(`${todayStr}T00:00:00Z`)) / 86400000);
-        return { ...r, days_until: daysUntil, overdue: daysUntil < 0 };
-      });
-  },
   processDueRecurring: () => {
     const db = load();
     const todayStr = new Date().toISOString().slice(0, 10);
@@ -583,11 +583,7 @@ export const localStore = {
     save(db);
     return { ok: true };
   },
-  getCurrentDevice: () => load().device,
-  listDevices: () => load().devices,
-  listConflicts: () => load().conflicts,
-  listBackups: () => load().backups,
-  listSyncSessions: () => [],
+  listSyncSessions: () => load().syncSessions || [],
   listTags: () => load().tags || [],
   createTag: (name, color = '#059669') => {
     const db = load();
@@ -712,19 +708,6 @@ export const localStore = {
     }
     return found;
   },
-  pairWithNearbyHost: async (host, port = 18473) => {
-    const baseUrl = `http://${host}:${port}`;
-    const createRes = await fetch(`${baseUrl}/api/pairing/create`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ host, port })
-    });
-    if (!createRes.ok) throw new Error('Could not start pairing with device');
-    const inv = await createRes.json();
-    const joined = await localStore.joinRemotePairing(inv.qr_payload);
-    await fetch(`${baseUrl}/api/pairing/${inv.session_id}/approve`, { method: 'POST' });
-    return joined;
-  },
   _outgoingPairs: {},
   initiatePairing: async (peer) => {
     const host = String(peer?.host || '').trim();
@@ -838,13 +821,6 @@ export const localStore = {
     }
     return { status: 'Rejected' };
   },
-  getDiagnostics: () => ({
-    mdns_service: '_expensetracker._tcp.local',
-    multicast_address: '224.0.0.251:41234',
-    local_interfaces: [],
-    paired_peers: (load().devices || []).filter((d) => d.status === 'Paired'),
-    guidance: 'Standalone Android APK mode active. Pair via QR Code or enter your PC Wi-Fi URL below.'
-  }),
   getCurrentDevice: () => {
     const db = load();
     if (!db.selfDevice) {
@@ -1129,7 +1105,7 @@ export const localStore = {
   listConflicts: () => load().conflicts || [],
   resolveConflict: (id) => {
     const db = load();
-    db.conflicts = (db.conflicts || []).filter((c) => c.id !== Number(id));
+    db.conflicts = (db.conflicts || []).filter((c) => String(c.conflict_id || c.id) !== String(id));
     save(db);
     return { ok: true };
   },
@@ -1138,9 +1114,12 @@ export const localStore = {
     const db = load();
     const snapshot = JSON.stringify({ transactions: db.transactions, wallets: db.wallets, budgets: db.budgets, goals: db.goals, debts: db.debts });
     const encoded = btoa(unescape(encodeURIComponent(JSON.stringify({ v: 1, hint: String(passphrase).slice(0, 2), data: snapshot }))));
+    const filename = `backup-${new Date().toISOString().slice(0, 10)}.mmbak`;
     const entry = {
       id: db.nextId++,
-      filename: `backup-${new Date().toISOString().slice(0, 10)}.mmbak`,
+      filename,
+      file_path: filename,
+      record_count: db.transactions.length,
       created_at: new Date().toISOString(),
       size_bytes: encoded.length,
       counts: { transactions: db.transactions.length, wallets: db.wallets.length, budgets: db.budgets.length },
@@ -1223,10 +1202,10 @@ export const localStore = {
     return { periodKey, backupFilePath: entry.filename, csvFilePath: null };
   },
   closeYear: (periodKey, { mode = 'calendar' } = {}) => {
-    const db = load();
     const { transactions: txns } = localStore.getYearTransactions(periodKey);
     if (txns.length === 0) throw new Error(`No active transactions found in ${periodKey}`);
     localStore.createBackup('local-auto-backup-key');
+    const db = load();
     const idSet = new Set(txns.map((t) => t.id));
     const deltas = {};
     let inc = 0; let exp = 0;

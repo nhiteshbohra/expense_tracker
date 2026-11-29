@@ -320,6 +320,9 @@ function createTransactionService(db) {
       amount: payload.amount !== undefined ? payload.amount : existing.amount,
       currency: payload.currency !== undefined ? payload.currency : existing.currency,
       memo: payload.memo !== undefined ? payload.memo : existing.memo,
+      notes: payload.notes !== undefined ? payload.notes : (existing.notes || ''),
+      fee: payload.fee !== undefined ? payload.fee : (existing.fee || 0),
+      receipt_image: payload.receipt_image !== undefined ? payload.receipt_image : (existing.receipt_image || null),
       wallet: payload.wallet !== undefined ? payload.wallet : existing.wallet,
       transfer_wallet:
         payload.transfer_wallet !== undefined ? payload.transfer_wallet : existing.transfer_wallet

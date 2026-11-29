@@ -5,6 +5,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.5] - 2026-11-29
+### Fixed
+- **Backend Data-Integrity & Sync Fixes**:
+  - Fixed `PUT /api/transactions/:id` (`src/services/transactionService.js`) silently wiping `notes`, `fee`, and `receipt_image` when updating a transaction.
+  - Fixed `restoreEncryptedBackup` (`src/services/backupService.js`) deleting `recurring` and `tombstones` without restoring them and omitting v1.1+ columns (`notes`, `fee`, `receipt_image`, `archived`, `credit_limit`, `billing_day`, `due_day`, `categories.parent_id`).
+  - Fixed month-boundary double-counting in `analyticsService.computeInsights` (`<=` against next-month `00:00:00.000Z`).
+- **Frontend & Standalone Android Fixes**:
+  - Made the in-app calculator keypad (`#calc-pad`) accessible again (removed permanently-hidden `collapsed` class with no toggle).
+  - Fixed `localStore.js` bugs: removed 4 shadowed duplicate object keys (`getCurrentDevice`, `listDevices`, `listConflicts`, `listBackups`) and orphaned `defaultDb().device`; fixed `listSyncSessions` returning `[]`; fixed `closeYear` overwriting the backup it just created; added `from`/`to`/`offset`/`limit` filtering in `getTransactions`; computed real pending debts in `computeSummary`; fixed backup field names (`file_path`, `record_count`), conflict ID matching, and default wallet icons (`banknote`, `landmark`).
+  - Fixed leaked `outgoingPollTimer` when dismissing `#modal-outgoing-pair` via `Escape`, backdrop click, or Android Back.
+
+### Removed (Dead Code & Boilerplate Cleanup)
+- Removed unused backend functions & exports (`budgetModel.findById`, `transactionModel.findByUuid`, 5 unused constants in `src/config/constants.js`), unused destructured variables (`device_id`, `diag`, `flushed`), write-only `state.pendingSyncCount`, redundant DOM/modal writes in `modals.js`, duplicate `[data-close="modal-join-pairing"]` listener, unused `api`/`localStore` wrappers (`deleteWallet`, `getUpcomingRecurring`, `pairWithNearbyHost`, `getDiagnostics`), duplicate JDK blocks in `scripts/build-apk.sh`, and stale `dist-desktop/` in `.gitignore`.
+- Removed unused `.device-status-pill*` CSS rules and merged duplicate `@media (max-width: 960px)` block in `public/assets/css/styles.css`.
+- Removed unused Android boilerplate resources & broken dummy tests (`drawable/ic_launcher_background.xml`, `drawable-v24/ic_launcher_foreground.xml`, `layout/activity_main.xml`, `ExampleInstrumentedTest.java`, `ExampleUnitTest.java`, unused `<external-path>` in `file_paths.xml`, unused Firebase `google-services` Gradle plugin), and updated remaining Android/Capacitor `"Money Manager"` branding to **`RupeeTrack`**.
+
 ## [1.2.4] - 2026-11-29
 ### Added
 - **AirDrop / LocalSend-Style Live Notification Mutual Pairing (Zero QR Required)**:

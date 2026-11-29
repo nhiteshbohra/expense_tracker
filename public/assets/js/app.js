@@ -66,7 +66,6 @@ function updateSyncBadge() {
   if (!pill || !label) return;
 
   const pending = getPendingSyncCount();
-  state.pendingSyncCount = pending;
 
   if (!navigator.onLine) {
     pill.className = 'sync-pill offline';
@@ -133,12 +132,11 @@ function openOptionPicker({ title, options, selected, onSelect }) {
 
 async function loadDevicesAndSyncView() {
   try {
-    const [self, devices, conflicts, backups, diag, sessions] = await Promise.all([
+    const [self, devices, conflicts, backups, sessions] = await Promise.all([
       api.getCurrentDevice(),
       api.listDevices(),
       api.listConflicts(),
       api.listBackups(),
-      api.getDiagnostics().catch(() => null),
       api.listSyncSessions().catch(() => [])
     ]);
 
@@ -1440,7 +1438,7 @@ async function syncAndLoad() {
   if (navigator.onLine && getPendingSyncCount() > 0) {
     state.isSyncing = true;
     updateSyncBadge();
-    const { flushed } = await flushOfflineQueue();
+    await flushOfflineQueue();
     state.isSyncing = false;
   }
   await loadAllData();
@@ -1554,7 +1552,7 @@ function connectSSE() {
 }
 
 function initTheme() {
-  const saved = localStorage.getItem('mm_theme') || localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const saved = localStorage.getItem('mm_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.documentElement.setAttribute('data-theme', saved);
 
   document.getElementById('btn-theme-toggle').addEventListener('click', () => {
@@ -2214,7 +2212,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let updateInProgress = false;
   let lastUpdateInfo = null;
-  const APP_FALLBACK_VERSION = '1.2.4';
+  const APP_FALLBACK_VERSION = '1.2.5';
 
   function setUpdateStatus(settingsText, sidebarText = null) {
     const sub = document.getElementById('settings-update-sub');
@@ -2846,6 +2844,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     activeOutgoingSession = null;
   }
+  window.__onOutgoingModalClosed = stopOutgoingPolling;
 
   function showIncomingPairModal(req) {
     if (!req || !req.session_id) return;
@@ -3134,7 +3133,6 @@ window.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btn-start-qr-scan')?.addEventListener('click', startQrScanner);
   document.getElementById('btn-stop-qr-scan')?.addEventListener('click', stopQrScanner);
-  document.querySelector('[data-close="modal-join-pairing"]')?.addEventListener('click', stopQrScanner);
 
   document.getElementById('btn-join-qr').addEventListener('click', () => {
     document.getElementById('join-qr-input').value = '';

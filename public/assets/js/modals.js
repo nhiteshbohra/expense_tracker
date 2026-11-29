@@ -29,6 +29,9 @@ export function closeModal(id) {
   if (id === 'modal-join-pairing' && typeof window.__stopQrScanner === 'function') {
     window.__stopQrScanner();
   }
+  if (id === 'modal-outgoing-pair' && typeof window.__onOutgoingModalClosed === 'function') {
+    window.__onOutgoingModalClosed();
+  }
   if (modalStack.length === 0 && !document.querySelector('.modal-overlay.open')) {
     document.body.style.overflow = '';
   }
@@ -126,7 +129,7 @@ export function syncTxnWalletUI() {
   }
 }
 
-export function openWalletPicker(targetSelectId = 'txn-wallet', title = 'Select Wallet') {
+function openWalletPicker(targetSelectId = 'txn-wallet', title = 'Select Wallet') {
   const list = document.getElementById('pick-wallets-list');
   const titleEl = document.getElementById('pick-wallet-title');
   const sel = document.getElementById(targetSelectId);
@@ -213,7 +216,6 @@ export function openTxnModal(type = 'Expense', existingTxn = null, defaultDate =
   state.editingTxnId = existingTxn && existingTxn.id ? existingTxn.id : null;
   state.pendingDupSignature = null;
   const isEdit = Boolean(state.editingTxnId);
-  document.getElementById('modal-txn-heading').textContent = isEdit ? 'Edit Transaction' : 'Log Transaction';
   setTxnType(existingTxn ? existingTxn.type : type);
 
   const calcInput = document.getElementById('calc-input');
@@ -221,7 +223,6 @@ export function openTxnModal(type = 'Expense', existingTxn = null, defaultDate =
   const notesInput = document.getElementById('txn-notes');
   const feeInput = document.getElementById('txn-fee');
   const dtInput = document.getElementById('txn-datetime');
-  const recWrap = document.getElementById('field-txn-recurring');
   const recToggle = document.getElementById('txn-recurring-toggle');
   const recFreq = document.getElementById('txn-recurring-freq');
   const recAutoWrap = document.getElementById('txn-recurring-autopost-wrap');
@@ -235,7 +236,6 @@ export function openTxnModal(type = 'Expense', existingTxn = null, defaultDate =
   const splitPreview = document.getElementById('txn-split-preview');
   const smsPanel = document.getElementById('sms-paste-panel');
   const smsInput = document.getElementById('sms-paste-input');
-  if (recWrap) recWrap.style.display = (!isEdit && state.txnType !== 'Transfer') ? 'flex' : 'none';
   if (recToggle) recToggle.checked = false;
   if (recFreq) recFreq.style.display = 'none';
   if (recAutoWrap) recAutoWrap.style.display = 'none';
@@ -321,8 +321,6 @@ export function openTxnDetailModal(txn, onDataChanged) {
   document.getElementById('btn-detail-dup').onclick = () => {
     closeModal('modal-txn-detail');
     openTxnModal(txn.type, { ...txn, id: null, date: new Date().toISOString() });
-    state.editingTxnId = null;
-    document.getElementById('modal-txn-heading').textContent = txn.type;
   };
   document.getElementById('btn-detail-delete').onclick = async () => {
     try {

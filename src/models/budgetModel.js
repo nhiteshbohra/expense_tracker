@@ -16,10 +16,6 @@ function enrichBudget(row) {
 }
 
 function createBudgetModel(db) {
-  function findById(id) {
-    return db.prepare('SELECT * FROM budgets WHERE id = ?').get(id) || null;
-  }
-
   function findByCategory(category) {
     return db.prepare('SELECT * FROM budgets WHERE category = ?').get(category) || null;
   }
@@ -62,8 +58,6 @@ function createBudgetModel(db) {
   }
 
   return {
-    findById,
-    findByCategory,
     findAllWithSpent,
     upsert,
     remove,

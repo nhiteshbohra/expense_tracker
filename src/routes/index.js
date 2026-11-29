@@ -23,7 +23,7 @@ function createApiRouter({ db, sseService }) {
   router.get('/', (req, res) => {
     res.json({
       ok: true,
-      service: 'Money Manager Expense Tracker API',
+      service: 'RupeeTrack Expense Tracker API',
       endpoints: [
         '/api/health',
         '/api/events',

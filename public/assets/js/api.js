@@ -226,7 +226,6 @@ export const api = {
         body: JSON.stringify({ target_balance: tb })
       }), id, target_balance),
 
-  deleteWallet: (id) => withNativeFallback('deleteWallet', (i) => mutate(`/api/wallets/${i}`, { method: 'DELETE' }), id),
   getCategories: () => withNativeFallback('getCategories', () => rawFetch('/api/categories')),
   createCategory: (payload) =>
     withNativeFallback('createCategory', (p) =>
@@ -290,8 +289,6 @@ export const api = {
   deleteDebt: (id) => withNativeFallback('deleteDebt', (i) => mutate(`/api/debts/${i}`, { method: 'DELETE' }), id),
 
   getRecurring: () => withNativeFallback('getRecurring', () => rawFetch('/api/recurring')),
-  getUpcomingRecurring: (days = 3) =>
-    withNativeFallback('getUpcomingRecurring', (d) => rawFetch(`/api/recurring/upcoming?days=${encodeURIComponent(d)}`), days),
   processDueRecurring: () =>
     withNativeFallback('processDueRecurring', () => rawFetch('/api/recurring/process-due', { method: 'POST' })),
   createRecurring: (payload) =>
@@ -416,8 +413,6 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ encrypted_data: e, passphrase: p })
       }), encrypted_data, passphrase),
-  getDiagnostics: () =>
-    isCapacitorStandalone() ? Promise.resolve(localStore.getDiagnostics()) : rawFetch('/api/devices/diagnostics'),
   discoverNearby: (onProgress) =>
     isCapacitorStandalone()
       ? localStore.discoverNearby(onProgress)
@@ -425,15 +420,6 @@ export const api = {
           const peers = Array.isArray(res) ? res : (res.peers || []);
           if (onProgress && peers.length > 0) onProgress(peers);
           return peers;
-        }),
-  pairWithNearbyHost: (host, port = 18473) =>
-    isCapacitorStandalone()
-      ? localStore.pairWithNearbyHost(host, port)
-      : rawFetch('/api/pairing/pair-nearby', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ host, port }),
-          timeoutMs: 12000
         }),
   initiatePairing: (peer) =>
     isCapacitorStandalone()
